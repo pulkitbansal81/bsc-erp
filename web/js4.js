@@ -29,6 +29,10 @@ function wsItemByCode(c){ return ((WS&&WS.items)||[]).find(i=>i.code===c); }
 function wsPartyByCode(c){ return ((WS&&WS.parties)||[]).find(p=>p.code===c); }
 function wsWhName(c){ const w=wsWhs().find(x=>x.code===c); return w?w.name:c; }
 function wsCatName(c){ const x=wsCats().find(y=>y.code===c); return x?x.name:c; }
+function wsRetailLine(v){ // v48: retail-origin voucher (estimate se bana) ka customer info
+if(!v||!v.src_est) return "";
+return `<div style="background:#FFF8E6;border:1px solid #F0C36D;border-radius:8px;padding:.4rem .6rem;margin:.3rem 0;font-size:.82rem">🏪 <b>Retail estimate ${esc(v.src_est)}</b> · Customer: <b>${esc(v.customer_name||"")}</b>${v.customer_phone?" · 📞 "+esc(v.customer_phone):""}${num(v.retail_discount)?` · Retail discount: <b>${money(v.retail_discount)}</b>`:""}</div>`;
+}
 function wsBal(code){ const b=((WS&&WS.balances)||[]).find(x=>x.code===code); return b?num(b.balance):0; }
 function wsStockOf(item, wh, batch){
 return ((WS&&WS.stock)||[]).filter(s=>s.item_code===item && (wh===undefined||s.warehouse_code===wh) && (batch===undefined||s.batch===batch)).reduce((a,s)=>a+num(s.qty),0);
@@ -85,6 +89,10 @@ ${wsCats().map(c=>`<div class="rowline"><span>${esc(c.code)}</span><b>${esc(c.na
 <div class="card"><div class="section-h"><h3>🏬 Warehouses (${wsWhs().length})</h3><div class="ln"></div><button class="btn small" onclick="wsEditWh()">＋ Add</button></div>
 ${wsWhs().map(w=>`<div class="rowline"><span>${esc(w.code)}</span><b>${esc(w.name)} <a href="javascript:void 0" onclick="wsEditWh('${w.code}')">✎</a></b></div>`).join("")||'<div class="muted">Kam se kam ek warehouse banao.</div>'}</div>
 </div>
+${(()=>{ const spl=wsItems().filter(i=>i.special && (i.purchase_price==null || i.purchase_price==="")); return spl.length? `<div class="card" style="margin-top:.8rem;border-color:#F0C36D"><div class="section-h"><h3>⭐ Spl items — purchase price pending (${spl.length})</h3><div class="ln"></div></div>
+<div class="muted" style="font-size:.78rem">Retail estimate se "Add Spl Item" ke through bane items — purchase price aur sahi category bharo.</div>
+<div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Added by</th><th></th></tr>
+${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td><button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button></td></tr>`).join("")}</table></div></div>` : ""; })()}
 <div class="card" style="margin-top:.8rem"><div class="section-h"><h3>📦 Item Master (${wsItems().length})</h3><div class="ln"></div><button class="btn small" onclick="wsEditItem()">＋ Add Item</button></div>
 <input placeholder="Search item…" value="${esc(window._wsItQ||'')}" oninput="window._wsItQ=this.value;window._refocusId=this.id" id="ws-itq" onchange="render()" style="max-width:300px">
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th class="r">SP1</th><th class="r">SP2</th><th class="r">Purchase ₹</th><th></th></tr>
@@ -299,7 +307,8 @@ if(!saveOnce("wsv")) return;
 const T=window._wsVT;
 const party=$("wsv-party").value;
 if(T!=="OPENING" && !party){ saveDone("wsv"); return toast((T==="PURCHASE"?"Supplier":"Dealer")+" chuno."); }
-const items=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).map(r=>({item_code:r.item_code, warehouse_code:r.warehouse_code, batch:r.batch==="__new"? (prompt("Naya batch number likho:")||"") : r.batch==="__none"? "" : r.batch, qty:num(r.qty), unit:r.unit||"Box", price:(T==="PURCHASE"||T==="OPENING")?0:num(r.price)}));
+const _rpOf=(code)=>{ const src=window._wsEditVno||window._wsHold; const ov=src&&((WS&&WS.vouchers)||[]).find(x=>x.vno===src); const oi=ov&&(ov.items||[]).find(i=>i.item_code===code); return oi? num(oi.retail_price):0; }; // v48: retail rate line-wise carry
+const items=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).map(r=>({item_code:r.item_code, warehouse_code:r.warehouse_code, batch:r.batch==="__new"? (prompt("Naya batch number likho:")||"") : r.batch==="__none"? "" : r.batch, qty:num(r.qty), unit:r.unit||"Box", price:(T==="PURCHASE"||T==="OPENING")?0:num(r.price), retail_price:_rpOf(r.item_code)}));
 if(!items.length){ saveDone("wsv"); return toast("Kam se kam ek item + qty bharo."); }
 if(T==="SALE"||T==="HOLD"){ const miss=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).find(x=>x.batch===""); if(miss){ saveDone("wsv"); return toast("Har item ka batch chuno — bina batch wale maal ke liye \"(no batch)\" option chuno."); }
 // v46: stock kam ho to WARNING (entry rukti nahi)
@@ -334,11 +343,12 @@ openModal(v.vno+" — "+v.vtype, `
 <div class="rowline"><span>Date</span><b>${fmtDate(v.vdate)}</b></div>
 <div class="rowline"><span>Status</span><b>${esc(v.status)}${v.converted_to?' → '+esc(v.converted_to):''}</b></div>
 ${v.delivery_address?`<div class="rowline"><span>Delivery</span><b>${esc(v.delivery_address)} · ${esc(v.delivery_phone)}</b></div>`:''}
-<table style="width:100%;margin-top:.5rem"><tr><th>Item</th><th>WH</th><th>Batch</th><th class="r">Qty</th>${v.vtype==="PURCHASE"?"":'<th class="r">Price</th><th class="r">Amount</th>'}</tr>
-${(v.items||[]).map(i=>`<tr><td>${esc(i.item_name)}</td><td>${esc(wsWhName(i.warehouse_code))}</td><td>${esc(i.batch||"—")}</td><td class="r">${i.qty}</td>${v.vtype==="PURCHASE"?"":`<td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td>`}</tr>`).join("")}
-${v.vtype==="PURCHASE"?"":`<tr><td colspan="4" class="r">Items</td><td class="r" colspan="2"><b>${money(v.items_total)}</b></td></tr>
-<tr><td colspan="4" class="r">Cartage + Unloading</td><td class="r" colspan="2">${money(num(v.cartage)+num(v.unloading))}</td></tr>
-<tr><td colspan="4" class="r"><b>GRAND TOTAL</b></td><td class="r" colspan="2"><b>${money(v.grand_total)}</b></td></tr>`}</table>
+${wsRetailLine(v)}
+<table style="width:100%;margin-top:.5rem"><tr><th>Item</th><th>WH</th><th>Batch</th><th class="r">Qty</th>${v.vtype==="PURCHASE"?"":'<th class="r">Price</th><th class="r">Amount</th>'}${v.src_est?'<th class="r">Retail rate</th>':''}</tr>
+${(v.items||[]).map(i=>`<tr><td>${esc(i.item_name)}</td><td>${esc(wsWhName(i.warehouse_code))}</td><td>${esc(i.batch||"—")}</td><td class="r">${i.qty}</td>${v.vtype==="PURCHASE"?"":`<td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td>`}${v.src_est?`<td class="r muted">${money(i.retail_price)}</td>`:""}</tr>`).join("")}
+${v.vtype==="PURCHASE"?"":`<tr><td colspan="4" class="r">Items</td><td class="r" colspan="${v.src_est?3:2}"><b>${money(v.items_total)}</b></td></tr>
+<tr><td colspan="4" class="r">Cartage + Unloading</td><td class="r" colspan="${v.src_est?3:2}">${money(num(v.cartage)+num(v.unloading))}</td></tr>
+<tr><td colspan="4" class="r"><b>GRAND TOTAL</b></td><td class="r" colspan="${v.src_est?3:2}"><b>${money(v.grand_total)}</b></td></tr>`}</table>
 ${v.notes?`<div class="muted" style="margin-top:.4rem">Notes: ${esc(v.notes)}</div>`:''}
 <div class="muted" style="margin-top:.4rem">By ${esc(v.created_by)} · ${esc(String(v.created_at).slice(0,16).replace("T"," "))}</div>
 <div style="margin-top:.8rem">${v.vtype!=="PURCHASE"?`<button class="btn" onclick="wsPrintVoucher('${v.vno}')">🖨 Print</button>`:""}
@@ -356,7 +366,8 @@ window._wsS.mode="edit";
 window._wsEditVno = (v && !opts.hold)? v.vno : "";
 window._wsHold = opts.hold||"";
 window._wsVT="SALE";
-window._wsRows = v? (v.items||[]).map(i=>({item_code:i.item_code, warehouse_code:i.warehouse_code, batch:i.batch===""?"__none":i.batch, qty:num(i.qty), price:num(i.price), unit:i.unit||"Box", _manual:true})) : [wsBlankRow()];
+window._wsRows = v? (v.items||[]).map(i=>({item_code:i.item_code, warehouse_code:i.warehouse_code, batch:(i.batch===""&&opts.hold&&v.src_est)?"":(i.batch===""?"__none":i.batch), qty:num(i.qty), price:num(i.price), unit:i.unit||"Box", _manual:true})) : [wsBlankRow()]; // v48: retail SO bina batch — convert par dispatcher chune
+window._wsSRetail = v? {src_est:v.src_est||"", customer_name:v.customer_name||"", customer_phone:v.customer_phone||"", retail_discount:num(v.retail_discount)} : null;
 window._wsOthers = v? {addr:v.delivery_address||"", dph:v.delivery_phone||"", driver:v.driver||"", notes:v.notes||""} : {addr:"",dph:"",driver:"",notes:""};
 window._wsSParty = v? v.party_code : "";
 window._wsSDate = v? String(v.vdate).slice(0,10) : todayStr();
@@ -395,6 +406,7 @@ return `<div class="card" style="max-width:980px">
 <div><span class="muted">Date</span> <b>${fmtDate(v.vdate)}</b></div>
 </div>
 <div class="rowline"><span>Party (${esc(v.party_code)})</span><b>${esc(v.party_name)} · ${esc(p.phone||"")}</b></div>
+${wsRetailLine(v)}
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item Name</th><th>Batch</th><th>WH</th><th class="r">Qnty</th><th>Per</th><th class="r">Rate</th><th class="r">Amount</th></tr>
 ${(v.items||[]).map(i=>`<tr><td>${esc(i.item_code)}</td><td><b>${esc(i.item_name)}</b></td><td>${esc(i.batch||"—")}</td><td>${esc(wsWhName(i.warehouse_code))}</td><td class="r">${i.qty}</td><td>${esc(i.unit||"Box")}</td><td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td></tr>`).join("")}
 <tr><td colspan="4" class="r"><b>Total: ${(v.items||[]).length} items</b></td><td class="r"><b>${tq}</b></td><td></td><td class="r">Items</td><td class="r"><b>${money(v.items_total)}</b></td></tr>
@@ -431,6 +443,7 @@ return `<div class="card" style="max-width:980px">
 <input type="hidden" id="wsv-party" value="${esc(window._wsSParty||'')}"></div>
 </div>
 <div id="wsv-crinfo" class="muted" style="margin:.3rem 0"></div>
+${wsRetailLine(window._wsSRetail)}${(fromHold&&window._wsSRetail&&window._wsSRetail.src_est)?'<div class="muted" style="font-size:.78rem">Har item ka <b>batch chuno</b> (retail SO bina batch ka hota hai). Rate wholesale (dealer) rate hai — customer rate print mein alag option se aata hai.</div>':''}
 <div class="muted" style="font-size:.72rem;font-weight:700;margin-top:.4rem">ITEM · WAREHOUSE · BATCH · QTY · PER · RATE · AMOUNT</div>
 <div id="wsv-rows"></div>
 <button class="btn small ghost" onclick="window._wsRows.push(wsBlankRow());wsRenderRows()">＋ Item</button>
@@ -469,7 +482,7 @@ return `<div class="card"><div class="section-h"><h3>📝 Sales Orders (${open.l
 <div class="muted">Sales Order = order mila, maal roka — stock mein minus, par dealer ke ledger mein NAHI. Maal final ho to "→ Sale Challan" banao, tab ledger mein aayega aur Pending Dispatch mein chala jayega.</div></div>
 ${Object.keys(byP).length? Object.keys(byP).map(pn=>`<div class="section-h"><h3>${esc(pn)} (${byP[pn].length})</h3><div class="ln"></div></div>
 <div class="tbl-wrap"><table><tr><th>V.No</th><th>Date</th><th>Items</th><th class="r">Value</th><th></th></tr>
-${byP[pn].map(v=>`<tr><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td class="muted" style="font-size:.75rem">${(v.items||[]).map(i=>esc(i.item_name)+" ×"+i.qty).join(", ")}</td><td class="r">${money(v.grand_total)}</td>
+${byP[pn].map(v=>`<tr><td><b>${esc(v.vno)}</b>${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.src_est)}<br>${esc(v.customer_name||"")}</div>`:""}</td><td>${fmtDate(v.vdate)}</td><td class="muted" style="font-size:.75rem">${(v.items||[]).map(i=>esc(i.item_name)+" ×"+i.qty).join(", ")}</td><td class="r">${money(v.grand_total)}</td>
 <td style="white-space:nowrap"><button class="btn small" onclick="wsHoldToSale('${v.vno}')">→ Sale Challan</button>
 <button class="btn small dark" onclick="wsOpenVoucher('HOLD', wsVouchers('HOLD').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>
 <button class="btn small ghost" onclick="wsViewVoucher('${v.vno}')">View</button>
@@ -527,7 +540,7 @@ return `<div class="card"><div class="section-h"><h3>🚚 Dispatch Status (${lis
 ${wsDateFilterBar("_wsPendF")}
 <div class="toolbar" style="flex-wrap:wrap">${TABS.map(x=>`<button class="btn small ${fs===x[0]?'':'ghost'}" onclick="window._wsDispF='${x[0]}';render()">${x[1]}</button>`).join("")}</div>
 <div class="tbl-wrap"><table><tr><th>V.No</th><th>Date</th><th>Dealer</th><th class="r">Qty</th><th class="r">G.Total</th><th>Status</th><th>Auto</th><th></th></tr>
-${list.map(v=>{let tq=0;(v.items||[]).forEach(i=>tq+=num(i.qty)); return `<tr><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}</td><td class="r">${tq}</td><td class="r"><b>${money(v.grand_total)}</b></td>
+${list.map(v=>{let tq=0;(v.items||[]).forEach(i=>tq+=num(i.qty)); return `<tr><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.customer_name||"")} · ${esc(v.src_est)}</div>`:""}</td><td class="r">${tq}</td><td class="r"><b>${money(v.grand_total)}</b></td>
 <td>${v.dispatch_status==="Dispatched"?'<span class="pill p-ok">✓ Fully</span>':v.dispatch_status==="Partially Dispatched"?'<span class="pill p-warn">◑ Partial</span>':'<span class="pill p-bad">⏳ Pending</span>'}</td><td>${esc(v.auto_person||"—")}</td>
 <td style="white-space:nowrap"><button class="btn small" style="background:var(--ok)" onclick="wsDispatchModal('${v.vno}')">🚚 Update</button>
 <button class="btn small ghost" onclick="window._wsTab='sale';window._wsS={mode:'sheet',idx:wsVouchers('SALE').findIndex(x=>x.vno==='${v.vno}')};render()">View</button></td></tr>`;}).join("")||'<tr><td colspan="8" class="muted">Is filter mein koi nahi.</td></tr>'}
@@ -823,27 +836,40 @@ const el=$("wsl-out"); if(el){ el.innerHTML=`<div class="card"><div class="secti
 
 /* ============================ PRINT (A5 landscape, Original | Duplicate) ============================ */
 function wsPrintVoucher(vno){
+const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno)||{};
+const retail=!!v.src_est; // v48: retail-origin → 3 options, default customer rate
+const opt=(val,label,chk)=>`<label style="display:flex;align-items:center;gap:.5rem;padding:.5rem;border:1px solid var(--line);border-radius:8px;margin-bottom:.4rem;cursor:pointer;text-transform:none;font-weight:600"><input type="radio" name="wsprt" value="${val}" ${chk?'checked':''} style="width:auto"> ${label}</label>`;
 openModal("🖨 Print — "+vno, `
-<label style="display:flex;align-items:center;gap:.5rem;padding:.5rem;border:1px solid var(--line);border-radius:8px;margin-bottom:.4rem;cursor:pointer;text-transform:none;font-weight:600"><input type="radio" name="wsprt" value="0" checked style="width:auto"> Without price (loader / driver ke liye)</label>
-<label style="display:flex;align-items:center;gap:.5rem;padding:.5rem;border:1px solid var(--line);border-radius:8px;cursor:pointer;text-transform:none;font-weight:600"><input type="radio" name="wsprt" value="1" style="width:auto"> With price (dealer ke liye)</label>
-<div style="margin-top:.8rem"><button class="btn" onclick="(function(){ var wp=false; try{ wp=document.querySelector('input[name=wsprt]:checked').value==='1'; }catch(e){} closeModal(); wsPrintVoucherData('${vno}', wp); })()">🖨 Print</button></div>`);
+${opt(0,"Without price (loader / driver ke liye)",!retail)}
+${opt(1,"Wholesale rate (dealer ke liye)",false)}
+${retail?opt(2,"Customer rate (retail estimate ka rate · customer ke liye)",true):""}
+<div style="margin-top:.8rem"><button class="btn" onclick="(function(){ var m=0; try{ m=Number(document.querySelector('input[name=wsprt]:checked').value); }catch(e){} closeModal(); wsPrintVoucherData('${vno}', m); })()">🖨 Print</button></div>`);
 }
-function wsPrintVoucherData(vno, withPrice){
+function wsPrintVoucherData(vno, mode){ // mode: 0 = no price · 1 = wholesale rate · 2 = customer (retail) rate
 const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno);
 if(!v){ toast("Dobara load karke try karo."); return; }
-const title=v.vtype==="SALE"?"SALE VOUCHER":v.vtype==="SRETURN"?"SALE RETURN":v.vtype==="HOLD"?"HOLD ORDER":v.vtype;
+if(mode===true) mode=1; if(mode===false) mode=0;
+const withPrice=mode>0, cust=mode===2;
+const title=v.vtype==="SALE"?(cust?"SALE CHALLAN":"SALE VOUCHER"):v.vtype==="SRETURN"?"SALE RETURN":v.vtype==="HOLD"?(cust?"ESTIMATE / ORDER":"HOLD ORDER"):v.vtype;
+const rate=i=> cust? num(i.retail_price) : num(i.price);
+const cItems=(v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0);
+const itemsTotal= cust? cItems : num(v.items_total);
+const disc= cust? num(v.retail_discount) : 0;
+const grand= cust? (cItems + num(v.cartage) + num(v.unloading) - disc) : num(v.grand_total);
 const itemRows=(v.items||[]).map(i=> withPrice
-? `<tr><td>${esc(i.item_name)}<span class="muted" style="font-size:7.5px"> · ${esc(i.batch||"")}</span></td><td class="r">${i.qty} ${esc(i.unit||"Box")}</td><td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td></tr>`
+? `<tr><td>${esc(i.item_name)}${cust?"":`<span class="muted" style="font-size:7.5px"> · ${esc(i.batch||"")}</span>`}</td><td class="r">${i.qty} ${esc(i.unit||"Box")}</td><td class="r">${money(rate(i))}</td><td class="r">${money(num(i.qty)*rate(i))}</td></tr>`
 : `<tr><td>${esc(i.item_name)}<span class="muted" style="font-size:7.5px"> · ${esc(i.batch||"")}</span></td><td class="r">${i.qty} ${esc(i.unit||"Box")}</td></tr>`).join("");
-const totals= withPrice? `<tr><td colspan="3" class="r">Items total</td><td class="r">${money(v.items_total)}</td></tr>
+const totals= withPrice? `<tr><td colspan="3" class="r">Items total</td><td class="r">${money(itemsTotal)}</td></tr>
 ${num(v.cartage)?`<tr><td colspan="3" class="r">Cartage</td><td class="r">${money(v.cartage)}</td></tr>`:""}
 ${num(v.unloading)?`<tr><td colspan="3" class="r">Unloading</td><td class="r">${money(v.unloading)}</td></tr>`:""}
-<tr class="tot"><td colspan="3" class="r">GRAND TOTAL</td><td class="r">${money(v.grand_total)}</td></tr>` : "";
+${disc?`<tr><td colspan="3" class="r">Discount</td><td class="r">-${money(disc)}</td></tr>`:""}
+<tr class="tot"><td colspan="3" class="r">GRAND TOTAL</td><td class="r">${money(grand)}</td></tr>` : "";
 const p=wsPartyByCode(v.party_code)||{};
+const who= cust? `<b>${esc(v.customer_name||"")}</b>${v.customer_phone?" · "+esc(v.customer_phone):""}<span class="muted" style="font-size:7.5px"> · via ${esc(v.party_name)}</span>` : `<b>${esc(v.party_name)}</b> · ${esc(p.phone||"")}${v.customer_name?`<br><b>Customer:</b> ${esc(v.customer_name)}${v.customer_phone?" · "+esc(v.customer_phone):""}`:""}`;
 const half=(label)=>`<div class="half"><div class="copy">${label}</div>
-<div class="hd"><div><h1>${title}</h1><div class="eid">${esc(v.vno)}</div></div>
+<div class="hd"><div><h1>${title}</h1><div class="eid">${esc(v.vno)}${v.src_est?`<span style="font-size:8px;font-weight:normal"> · ${esc(v.src_est)}</span>`:""}</div></div>
 <div style="text-align:right">Date: ${fmtDate(v.vdate)}<br>By: ${esc(v.created_by)}</div></div>
-<div><b>${esc(v.party_name)}</b> · ${esc(p.phone||"")}${v.delivery_address?`<br><b>Deliver to:</b> ${esc(v.delivery_address)}${v.delivery_phone?" · Ph: "+esc(v.delivery_phone):""}`:""}</div>
+<div>${who}${v.delivery_address?`<br><b>Deliver to:</b> ${esc(v.delivery_address)}${v.delivery_phone?" · Ph: "+esc(v.delivery_phone):""}`:""}</div>
 <table><tr><th>Item</th><th class="r">Qty</th>${withPrice?'<th class="r">Price</th><th class="r">Amount</th>':''}</tr>${itemRows}${totals}</table>
 <div class="ft">${v.vtype==="HOLD"?"<b>SALES ORDER — maal roka gaya hai, bill nahi bana.</b><br>":""}${v.auto_person?`Auto: <span class="badge" style="display:inline-block;border:1px solid #0B1D33;padding:1px 5px;border-radius:8px;font-weight:bold">${esc(v.auto_person)}</span><br>`:""}${v.notes?`Remarks: ${esc(v.notes)}<br>`:""}Created: ${esc(String(v.created_at).slice(0,16).replace("T"," "))} ${v.status==="Cancelled"?"<b style='color:#C0392B'> · CANCELLED</b>":""}</div></div>`;
 printHTML(`<!DOCTYPE html><html><head><title>${esc(v.vno)}</title><style>
@@ -862,5 +888,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v1";
+window._WS_BUILD="WS v2 — retail SO";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v2 — Supabase (wholesale)";
+const SERVER_BUILD = "srv sb-v3 — Supabase (wholesale + retail SO)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -119,9 +119,9 @@ async function rolesRows(): Promise<unknown[][]> {
 async function userRec(u: string) {
   const rows = await usersRows(); const uu = low(u);
   for (let i = 1; i < rows.length; i++) {
-    if (low(rows[i][2]) === uu) return { name: S(rows[i][1]) || uu, role: S(rows[i][4]), phone: S(rows[i][5]) };
+    if (low(rows[i][2]) === uu) return { name: S(rows[i][1]) || uu, role: S(rows[i][4]), phone: S(rows[i][5]), branch: S(rows[i][9]).trim() };
   }
-  return { name: uu, role: "", phone: "" };
+  return { name: uu, role: "", phone: "", branch: "" };
 }
 async function userByPhone(last10: string) {
   const rows = await usersRows();
@@ -988,6 +988,24 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
     return r;
   }
   if (fn === "wsPayApprove") { const ur = await requireOwner(ctx); return await wsRpc("ws_approve_payment", { p_pno: S(args?.[0]), p_by: ur.name }); }
+  // ---- v48: Retail estimate ↔ Wholesale Sales Order (har logged-in user; dealer = user ki branch se) ----
+  if (fn.startsWith("estWs")) {
+    const ur = await userRec(ctx.u);
+    const dealer = isAdminRole(ur.role) ? null : /civil/i.test(ur.branch) ? { code: "BSCL", name: "BS, CL" } : /hambran/i.test(ur.branch) ? { code: "BSHR", name: "BS, HR" } : null;
+    switch (fn) {
+      case "estWsItems": return await wsRpc("ws_items_lite", {});
+      case "estWsSoInfo": return await wsRpc("ws_so_info", { p_ests: (args?.[0] || []) as string[] });
+      case "estWsSpecial": { const r = await wsRpc("ws_special_item", { p_name: S(args?.[0]), p_cat: S(args?.[1]), p_by: ur.name }); try { await accessLog(ctx.u, ur.name, ur.role, "ws_special_item", S(args?.[0]), 1, ctx.imp); } catch (_) { /* */ } return r; }
+      case "estWsSo": {
+        if (!dealer) return { vno: null, skipped: "no-branch" };
+        await wsRpc("ws_party_ensure", { p_code: dealer.code, p_name: dealer.name });
+        const v = { ...((args?.[1] || {}) as Record<string, unknown>), created_by: ur.name };
+        return await wsRpc("ws_so_from_estimate", { p_est: S(args?.[0]), p_party_code: dealer.code, p_v: v, p_items: args?.[2] || [] });
+      }
+      case "estWsSoCancel": return await wsRpc("ws_so_cancel_by_est", { p_est: S(args?.[0]), p_by: ur.name });
+    }
+    throw new Error("Unknown API: " + fn);
+  }
   if (fn.startsWith("ws")) { // Wholesale: Admin + EA
     const ur = await requireWholesale(ctx);
     switch (fn) {

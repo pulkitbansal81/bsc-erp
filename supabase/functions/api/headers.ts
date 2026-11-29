@@ -114,7 +114,8 @@ export const HEADERS: Record<string,string[]> = {
   "Price",
   "Amount",
   "Src",
-  "Unit"
+  "Unit",
+  "WsCode"
  ],
  "Payments": [
   "PaymentID",

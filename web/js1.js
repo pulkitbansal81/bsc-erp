@@ -6,7 +6,7 @@ Leads:["LeadID","Date","Name","Phone","Address","Salesman","Source","SourceDetai
 Followups:["FollowupID","LeadID","Date","Comment","Outcome","NextFollowupDate","DoneBy","Timestamp"],
 Customers:["CustomerID","Name","Phone","Address","CreatedFromLead","Salesman","CreatedBy","CreatedAt","OpeningBalance"],
 Estimates:["EstimateID","Type","Date","CustomerID","CustomerName","Phone","Address","Salesman","ItemsTotal","Cartage","Unloading","Discount","GrandTotal","SendLabor","PaymentReceived","PaymentSource","PaymentSourceDetail","PaymentTerms","TermsDetail","Status","DispatchStatus","DispatchNotes","CreatedBy","CreatedAt","LastEditedBy","LastEditedAt","Notes","DeliveryType","DeliveryAddress","CheckStatus","CheckedBy","CheckedAt","AutoPerson","SlipStatus","SlipReceivedAt","DeliveryPhone","HideFromCRM","MgrSlipStatus","MgrSlipAt","MgrSlipBy","PromisedAt","PromisedBy","PromisedAt2","Promise2Reason","DispatchedAt","OnTime","WAPromise","WADispatch"], // v39 Manager slip · v40 Promised dispatch time
-EstimateItems:["RowID","EstimateID","ItemName","Qty","Price","Amount","Src","Unit"], // v38: Unit = Box/Pcs
+EstimateItems:["RowID","EstimateID","ItemName","Qty","Price","Amount","Src","Unit","WsCode"], // v38: Unit = Box/Pcs · v48: WsCode = wholesale item code
 Payments:["PaymentID","Date","CustomerID","CustomerName","Amount","Source","SourceDetail","EstimateID","ReceivedBy","Timestamp","Comments","CashStatus","AcceptedBy","AcceptedAt","CheckStatus","CheckedBy","CheckedAt","BillingDetails","BillingItems","VoiceURL","FileURL","AcctCheckStatus","AcctCheckedBy","AcctCheckedAt"],
 Expenses:["ExpenseID","Date","Amount","Category","CategoryDetail","Source","EnteredBy","Timestamp","Comments","CashStatus","AcceptedBy","AcceptedAt"],
 ExpenseCategories:["CategoryID","Name","RequiresDetail","DetailLabel","CreatedBy","CreatedAt"],
@@ -1242,7 +1242,8 @@ function openEstimateForm(fromLeadId, type){
 if(isSales()) return toast("Estimate / Return banane ka right ab sirf Manager ke paas hai.");
 type = type||"Estimate";
 const lead = fromLeadId ? DB.Leads.find(l=>l.LeadID===fromLeadId) : null;
-EST_ITEMS = [{ItemName:"",Qty:"",Price:"",Src:"",Unit:"Box"}];
+EST_ITEMS = [{ItemName:"",Qty:"",Price:"",Src:"",Unit:"Box",WsCode:""}];
+wsLiteLoad(); // v48: wholesale item list (typeahead)
 window._esVoice=null; window._esFile=null; // v22.2: bank billing attachments reset
 window._esCrmShow=undefined; // v23: Civil Line manager CRM-visibility choice reset
 setTimeout(()=>{ if($("es-pays") && !$("es-pays").children.length) addPayRow(); },30);
@@ -1505,8 +1506,8 @@ ${cur?` <b>(abhi stock: ${siClosing(cur)})</b>`:""}</div>`;
 return `
 <div class="item-row" style="grid-template-columns:1fr 64px 58px 90px 86px 36px 36px 30px">
 <div class="isrch">
-<input placeholder="Type item name…" value="${esc(it.ItemName)}" autocomplete="off"
-oninput="itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onblur="hideSugg(${i})">
+<input placeholder="Type item name… (wholesale list)" value="${esc(it.ItemName)}" autocomplete="off" title="${it.WsCode?'Wholesale code: '+esc(it.WsCode):'List se item chuno'}"
+oninput="itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onblur="hideSugg(${i})" style="${it.WsCode?'border-color:#0E8A4D;background:#F3FBF6':(it.ItemName?'border-color:#C0392B':'')}">
 <div class="isugg" id="isugg-${i}"></div>
 </div>
 <input type="number" placeholder="Qty" value="${esc(it.Qty)}" oninput="EST_ITEMS[${i}].Qty=this.value;calcEst()">
@@ -1531,36 +1532,51 @@ if(!sis.length) return toast("Ye item godown stock mein nahi mila — Stock Mana
 it.Stk=true; it.StkG=sis[0].GodownID;
 renderItemRows();
 }
+/* v48: estimate ke items WHOLESALE item master (ws_items) se aate hain — purana retail "Items" master ab use nahi hota.
+   Har item ka WsCode save hota hai; estimate save par dealer "BS, CL"/"BS, HR" ka wholesale Sales Order auto banta hai. */
+window._wsLite=null;
+async function wsLiteLoad(force){
+if(window._wsLite && !force) return window._wsLite;
+try{ window._wsLite = await gsRun("estWsItems",[]); }catch(e){ window._wsLite=window._wsLite||[]; toast("Item list load nahi hui: "+e.message); }
+return window._wsLite;
+}
+function wsLiteName(code){ const x=(window._wsLite||[]).find(y=>y.code===code); return x? x.name : ""; }
 function itemSearch(i, inp){
+if(EST_ITEMS[i].ItemName !== inp.value) EST_ITEMS[i].WsCode = ""; // naam badla → code hat gaya, dobara list se chuno
 EST_ITEMS[i].ItemName = inp.value;
 const q = inp.value.trim().toLowerCase();
 const box = $("isugg-"+i); if(!box) return;
-const matches = (DB.Items||[]).filter(x=>String(x.Name).toLowerCase().includes(q)).slice(0,8);
+if(!window._wsLite){ wsLiteLoad().then(()=>{ if(document.activeElement===inp) itemSearch(i,inp); }); box.innerHTML='<div class="muted">Item list load…</div>'; box.style.display="block"; return; }
+const words=q.split(/\s+/).filter(Boolean);
+const matches = q? window._wsLite.filter(x=>{ const n=String(x.name).toLowerCase()+" "+String(x.code).toLowerCase(); return words.every(w=>n.includes(w)); }).slice(0,10) : [];
 window._isugg = matches;
-let s = matches.map((x,j)=>`<div onmousedown="pickItem(${i},${j})">${esc(x.Name)}${num(x.Price)?` <span class="muted">· ${money(x.Price)}</span>`:""}</div>`).join("");
-if(q && !matches.some(x=>String(x.Name).toLowerCase()===q))
-s += `<div class="addnew" onmousedown="addNewItemInline(${i})">＋ Add new item “${esc(inp.value.trim())}”</div>`;
+let s = matches.map((x,j)=>`<div onmousedown="pickItem(${i},${j})">${esc(x.name)} <span class="muted">· ${esc(x.cat||"")}${x.special?" · SPL":""}</span></div>`).join("");
+if(q && !matches.some(x=>String(x.name).toLowerCase()===q))
+s += `<div class="addnew" onmousedown="addNewItemInline(${i})">＋ Add Spl Item “${esc(inp.value.trim())}” (wholesale list mein nahi hai)</div>`;
 box.innerHTML = s;
 box.style.display = s ? "block" : "none";
 }
 function hideSugg(i){ setTimeout(()=>{ const b=$("isugg-"+i); if(b) b.style.display="none"; }, 180); }
 function pickItem(i, j){
 const x = window._isugg[j]; if(!x) return;
-EST_ITEMS[i].ItemName = x.Name;
-if(num(x.Price)>0 && !num(EST_ITEMS[i].Price)) EST_ITEMS[i].Price = num(x.Price);
+EST_ITEMS[i].ItemName = x.name; EST_ITEMS[i].WsCode = x.code;
 renderItemRows();
+setTimeout(()=>{ const r=document.querySelectorAll("#es-items .item-row")[i]; const q=r&&r.querySelector('input[type=number]'); if(q) q.focus(); },30);
 }
-async function addNewItemInline(i){
+async function addNewItemInline(i){ // v48: "Spl item" — wholesale master mein special flag ke saath banta hai, Admin baad mein purchase price bharta hai
 const name = String(EST_ITEMS[i].ItemName||"").trim(); if(!name) return;
-if(!(DB.Items||[]).some(x=>String(x.Name).toLowerCase()===name.toLowerCase())){
-busy(true,"Adding item to master list…");
-try{ await appendRow("Items",{ItemID:nextId("Items","ItemID","IM"),Name:name,Price:"",AddedBy:USER.Name,CreatedAt:nowStr()}); toast("Item added ✓"); }
-catch(e){ toast("Item add failed: "+e.message); }
+if(!confirm('"'+name+'" wholesale item list mein nahi hai.\n\nIse SPECIAL item ke roop mein add karna hai? (Admin baad mein iska purchase price bharega)')) return;
+busy(true,"Spl item add ho raha hai…");
+try{
+const r=await gsRun("estWsSpecial",[name, ""]);
+EST_ITEMS[i].ItemName=r.name||name; EST_ITEMS[i].WsCode=r.code;
+await wsLiteLoad(true);
+toast(r.existing? "Item pehle se tha — select ho gaya ✓" : "Spl item added ✓");
+}catch(e){ toast("Item add failed: "+e.message); }
 busy(false);
-}
 renderItemRows();
 }
-function addItemRow(){ EST_ITEMS.push({ItemName:"",Qty:"",Price:"",Src:"",Unit:"Box"}); renderItemRows(); }
+function addItemRow(){ EST_ITEMS.push({ItemName:"",Qty:"",Price:"",Src:"",Unit:"Box",WsCode:""}); renderItemRows(); }
 function calcEst(){
 const it = EST_ITEMS.reduce((s,x)=>s+num(x.Qty)*num(x.Price),0);
 const isRet = $("es-type") && $("es-type").value==="Return";
@@ -1609,6 +1625,8 @@ if(cc && cc.Salesman) sm = cc.Salesman;
 }
 const items = EST_ITEMS.filter(x=>x.ItemName.trim() && num(x.Qty)>0);
 if(!items.length) return toast("Add at least one item with qty.");
+// v48: Sale estimate ke har item ka wholesale code hona chahiye (list se chuno ya "Add Spl Item")
+if(type!=="Return"){ const nw=items.find(x=>!x.WsCode); if(nw) return toast('"'+nw.ItemName+'" wholesale list se nahi chuna — suggestion se select karo ya "Add Spl Item" dabao.'); }
 // v22: ST-flagged items — save se pehle match verify (naam + chuna hua godown)
 // v28.2: Return estimate par bhi ST chalta hai — stock PLUS hota hai (StockOut row RefType "Return", Stock Management mein IN ki tarah ginti)
 const stkRows=[];
@@ -1683,7 +1701,17 @@ CreatedBy:USER.Name, CreatedAt:nowStr(), LastEditedBy:"", LastEditedAt:"", Notes
 await appendRow("Estimates", est);
 estId = est.EstimateID || estId;
 for(const x of items){
-await appendRow("EstimateItems",{RowID:nextId("EstimateItems","RowID","IT",5),EstimateID:estId,ItemName:x.ItemName.trim(),Qty:num(x.Qty),Price:num(x.Price),Amount:num(x.Qty)*num(x.Price),Src:x.Src||"",Unit:x.Unit||"Box"});
+await appendRow("EstimateItems",{RowID:nextId("EstimateItems","RowID","IT",5),EstimateID:estId,ItemName:x.ItemName.trim(),Qty:num(x.Qty),Price:num(x.Price),Amount:num(x.Qty)*num(x.Price),Src:x.Src||"",Unit:x.Unit||"Box",WsCode:x.WsCode||""});
+}
+// v48: wholesale Sales Order (dealer BS, CL / BS, HR — user ki branch se; Admin ka nahi banta)
+let soMsg="";
+if(type!=="Return"){
+busy(true,"Wholesale Sales Order ban raha hai…");
+try{
+const so=await gsRun("estWsSo",[estId,{customer_name:cname,customer_phone:phone,retail_discount:num($("es-disc").value),notes:"Retail estimate "+estId+(notes?" · "+notes:""),delivery_address:daddr||"",delivery_phone:dphone||""},
+items.filter(x=>x.WsCode).map(x=>({item_code:x.WsCode,qty:num(x.Qty),unit:x.Unit||"Box",retail_price:num(x.Price)}))]);
+if(so&&so.vno) soMsg=" · SO "+so.vno;
+}catch(e){ alert("⚠ Estimate save ho gaya PAR wholesale Sales Order NAHI bana:\n"+e.message+"\n\nAdmin ko batao."); }
 }
 if(type==="Return" && refMode==="Cash return" && refAmt>0){
 const autoAccE = isMgr()||isAdmin();
@@ -1720,7 +1748,7 @@ if(!_hasFuture) await appendRow("PayFollowups",{PFID:nextId("PayFollowups","PFID
 }
 if(fromLead){ const l=DB.Leads.find(x=>x.LeadID===fromLead); if(l && !num(l.DealAmount)) await updateFields("Leads", l, {DealAmount:g}); }
 else{ const cc2=(DB.Customers||[]).find(x=>x.CustomerID===custId); if(cc2 && cc2.CreatedFromLead){ const l2=DB.Leads.find(x=>x.LeadID===cc2.CreatedFromLead); if(l2 && !num(l2.DealAmount)) await updateFields("Leads", l2, {DealAmount:g}); } }
-busy(false); closeModal(); toast("Estimate "+estId+" saved ✓");
+busy(false); closeModal(); toast("Estimate "+estId+" saved ✓"+soMsg);
 render(); openEstimate(estId);
 }catch(e){ busy(false); toast("Failed: "+e.message); }
 }
@@ -1743,6 +1771,7 @@ openModal(e.Type+" "+e.EstimateID, `
 <div class="rowline"><span>Salesman / Date</span><b>${esc(e.Salesman)} · ${fmtDate(e.Date)}</b></div>
 <div class="rowline"><span>Status</span><b>${esc(e.Status)} · ${esc(e.DispatchStatus||"PENDING FOR DISPATCH")}</b></div>
 ${e.DispatchNotes?`<div class="rowline"><span>Dispatch note</span><b>${esc(e.DispatchNotes)}</b></div>`:""}
+<div id="es-so-info"></div>
 <div class="section-h"><h3>Items</h3><div class="ln"></div></div>
 <div class="tbl-wrap"><table><tr><th>Item</th><th>Qty</th><th>Price</th><th style="text-align:right">Amount</th></tr>
 ${items.map(i=>`<tr><td>${esc(i.ItemName)}${i.Src==='OV'?' <span class="pill p-warn" style="font-size:.62rem">OV°</span>':''}</td><td>${esc(i.Qty)}</td><td>${money(i.Price)}</td><td style="text-align:right">${money(i.Amount)}</td></tr>`).join("")}
@@ -1779,8 +1808,25 @@ ${isAdmin()&&req? `<button class="btn danger" onclick="actionCancel('${req.Reque
 ${hist.length?`<div class="section-h"><h3>Dispatch history</h3><div class="ln"></div></div>
 <div class="hist">${hist.map(h=>`<div class="h-item"><b>${esc(h.Status)}</b> <span class="muted">· ${esc(h.Timestamp)} · ${esc(h.ChangedBy)}</span>${h.Notes?`<div>${esc(h.Notes)}</div>`:""}</div>`).join("")}</div>`:""}
 `);
+if(e.Type!=="Return" && items.some(i=>i.WsCode)) esSoInfoFill(id); // v48
+}
+// v48: estimate ↔ wholesale SO / Sale Challan status (modal mein line)
+async function esSoInfoFill(id){
+try{
+const r=await gsRun("estWsSoInfo",[[id]]); const so=(r||[])[0]; const el=$("es-so-info"); if(!el) return;
+if(!so){ el.innerHTML='<div class="rowline"><span>Wholesale SO</span><b class="muted">nahi bana</b></div>'; return; }
+el.innerHTML=`<div class="rowline"><span>Wholesale SO</span><b>${esc(so.vno)} · ${so.status==="Converted"?'<span class="pill p-ok">Sale Challan '+esc(so.converted_to||"")+'</span>'+(so.dispatch_status?' · '+esc(so.dispatch_status):'')+(so.auto_person?' · 🛺 '+esc(so.auto_person):''):'<span class="pill p-warn">Open — challan pending</span>'}</b></div>`;
+}catch(e){ /* silent */ }
 }
 async function requestCancel(id){
+const e0=DB.Estimates.find(x=>x.EstimateID===id);
+// v48: Sale Challan ban chuka ho to cancel request bhi nahi — pehle wholesale mein challan cancel karwao
+if(e0 && e0.Type!=="Return" && itemsOf(id).some(i=>i.WsCode)){
+busy(true,"Checking wholesale status…");
+try{ const r=await gsRun("estWsSoInfo",[[id]]); const so=(r||[])[0]; busy(false);
+if(so && so.status==="Converted") return toast("Is estimate ka Sale Challan ("+so.converted_to+") ban chuka hai — ab cancel nahi ho sakta. Admin se wholesale mein challan cancel karwao.");
+}catch(_e){ busy(false); }
+}
 const reason = prompt("Reason for cancellation (mandatory):");
 if(!reason||!reason.trim()) return toast("Reason is required.");
 busy(true,"Sending cancellation request…");
@@ -1796,6 +1842,7 @@ const r=DB.CancellationRequests.find(x=>x.RequestID===reqId); if(!r) return;
 const e=DB.Estimates.find(x=>x.EstimateID===r.EstimateID);
 busy(true, decision==="Approved"?"Cancelling estimate…":"Rejecting request…");
 try{
+if(decision==="Approved" && e.Type!=="Return" && itemsOf(e.EstimateID).some(i=>i.WsCode)) await gsRun("estWsSoCancel",[e.EstimateID]); // v48: pehle wholesale SO cancel (challan bana ho to error → retail mein kuch nahi badalta)
 await updateFields("CancellationRequests", r, {Status:decision, ActionBy:USER.Name, ActionAt:nowStr()});
 if(decision==="Approved"){
 await updateFields("Estimates", e, {Status:"Cancelled", DispatchStatus:"CANCELLED"});
@@ -1853,7 +1900,7 @@ openModal("Edit "+id+(isAdmin()?" (Admin)":" (Manager)"), `
 </div>
 <div class="section-h"><h3>Items</h3><div class="ln"></div></div>
 ${itemsOf(id).map(i=>`<div class="item-row">
-<input value="${esc(i.ItemName)}" data-it="${i.RowID}" data-f="ItemName">
+<input value="${esc(i.ItemName)}" data-it="${i.RowID}" data-f="ItemName" ${i.WsCode?'readonly style="background:#F3FBF6" title="Wholesale item '+esc(i.WsCode)+' — naam yahan nahi badalta; qty 0 karke hatao"':''}>
 <input type="number" value="${num(i.Qty)}" data-it="${i.RowID}" data-f="Qty">
 <input type="number" value="${num(i.Price)}" data-it="${i.RowID}" data-f="Price">
 <input value="${money(i.Amount)}" readonly style="background:#F4F7FB"><span></span></div>`).join("")}
@@ -1867,17 +1914,21 @@ try{
 const inputs=[...document.querySelectorAll("#modal [data-it]")];
 const byRow={};
 inputs.forEach(inp=>{ (byRow[inp.dataset.it]=byRow[inp.dataset.it]||{})[inp.dataset.f]=inp.value; });
-let itemsTotal=0;
+let itemsTotal=0; const itChanges=[];
 for(const rid in byRow){
 const it=DB.EstimateItems.find(x=>x.RowID===rid);
 const q=num(byRow[rid].Qty), p=num(byRow[rid].Price), nm=byRow[rid].ItemName;
 const amt=q*p; itemsTotal+=amt;
-if(nm!==it.ItemName||q!==num(it.Qty)||p!==num(it.Price)){
-await updateFields("EstimateItems", it, {ItemName:nm, Qty:q, Price:p, Amount:amt});
-}
+if(nm!==it.ItemName||q!==num(it.Qty)||p!==num(it.Price)) itChanges.push([it,{ItemName:nm, Qty:q, Price:p, Amount:amt}]);
 }
 const cart=num($("ae-cart").value), unl=num($("ae-unl").value), disc=num($("ae-disc").value);
 const grand=itemsTotal+cart+unl-disc;
+// v48: pehle wholesale SO update (Sale Challan ban chuka ho to yahin ruk jata hai — retail mein kuch nahi badalta)
+if(e.Type!=="Return"){
+const soItems=itemsOf(id).filter(i=>i.WsCode).map(i=>({item_code:i.WsCode, qty:num((byRow[i.RowID]||{}).Qty), unit:i.Unit||"Box", retail_price:num((byRow[i.RowID]||{}).Price)})).filter(x=>x.qty>0);
+if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||"",delivery_phone:e.DeliveryPhone||""}, soItems]);
+}
+for(const [it,ch] of itChanges) await updateFields("EstimateItems", it, ch);
 await updateFields("Estimates", e, {Cartage:cart, Unloading:unl, Discount:disc, ItemsTotal:itemsTotal, GrandTotal:grand,
 SendLabor:$("ae-labor").value, PaymentTerms:$("ae-terms").value, TermsDetail:$("ae-termsd").value,
 LastEditedBy:USER.Name, LastEditedAt:nowStr()});
