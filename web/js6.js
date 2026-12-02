@@ -25,6 +25,7 @@ const s2=poStep(p,2); return s2.status==="Pending" && s2.planned_at && String(ne
 function poCounts(){
 const L=(window._PO||[]).filter(p=>p.status==="Open");
 return { step1:L.filter(p=>poStep(p,1).status!=="Done").length, step1late:L.filter(p=>poStep(p,1).status!=="Done" && poOverdue(poStep(p,1).planned_at)).length,
+ step4:L.filter(p=>poStep(p,4).status==="Pending").length, step4late:L.filter(p=>poStep(p,4).status==="Pending"&&poOverdue(poStep(p,4).planned_at)).length,
  fu:L.filter(poNeedsFollowup).length, pending:L.filter(p=>poStep(p,1).status==="Done"&&p.ready_status==="Pending").length, half:L.filter(p=>p.ready_status==="Half Ready").length, ready:L.filter(p=>p.ready_status==="Ready").length, all:L.length };
 }
 function wsPO(){
@@ -32,15 +33,16 @@ if(!window._PO){ poLoad(); return `<div class="card empty">Purchase orders load�
 const t=window._poTab, c=poCounts();
 const all=window._PO||[]; const open=all.filter(p=>p.status==="Open");
 let list= t==="step1"? open.filter(p=>poStep(p,1).status!=="Done")
+ : t==="step4"? open.filter(p=>poStep(p,4).status==="Pending")
  : t==="fu"? open.filter(poNeedsFollowup)
  : t==="pending"? open.filter(p=>poStep(p,1).status==="Done"&&p.ready_status==="Pending")
  : t==="half"? open.filter(p=>p.ready_status==="Half Ready")
  : t==="ready"? open.filter(p=>p.ready_status==="Ready")
- : t==="cancelled"? all.filter(p=>p.status==="Cancelled") : open;
+ : t==="cancelled"? all.filter(p=>p.status==="Cancelled") : t==="closed"? all.filter(p=>p.status==="Closed") : open;
 const q=(window._poQ||"").toLowerCase(); if(q) list=list.filter(p=>(p.pono+" "+p.party_name+" "+(p.items||[]).map(i=>i.item_name).join(" ")).toLowerCase().includes(q));
-const TABS=[["step1","1️⃣ Issue PO pending ("+c.step1+(c.step1late?" · "+c.step1late+" late":"")+")"],["fu","📞 Aaj ke followups ("+c.fu+")"],["pending","⏳ Pending ("+c.pending+")"],["half","🟡 Half Ready ("+c.half+")"],["ready","✅ Ready ("+c.ready+")"],["all","All open ("+c.all+")"],["cancelled","Cancelled"]];
-return `<div class="card"><div class="section-h"><h3>📋 Purchase Orders</h3><div class="ln"></div><button class="btn" onclick="poCreateForm()">＋ Create PO</button> <button class="btn small ghost" onclick="poLoad(true)">🔄</button></div>
-<div class="muted" style="font-size:.78rem">Step 0 Create PO → Step 1 Issue PO to supplier (2 working hrs mein, WhatsApp msg copy + lead time) → Step 2 Followup (order-ready se 1 din pehle) → Step 3 Order ready confirmation.</div></div>
+const TABS=[["step1","1️⃣ Issue PO pending ("+c.step1+(c.step1late?" · "+c.step1late+" late":"")+")"],["step4","4️⃣ Weight pending ("+c.step4+(c.step4late?" · "+c.step4late+" late":"")+")"],["fu","📞 Aaj ke followups ("+c.fu+")"],["pending","⏳ Pending ("+c.pending+")"],["half","🟡 Half Ready ("+c.half+")"],["ready","✅ Ready ("+c.ready+")"],["all","All open ("+c.all+")"],["closed","Closed"],["cancelled","Cancelled"]];
+return `<div class="card"><div class="section-h"><h3>📋 Purchase FMS-1 — PO to Ready</h3><div class="ln"></div><button class="btn" onclick="poCreateForm()">＋ Create PO</button> ${window.poWeightForm?`<button class="btn dark" onclick="poWeightForm()">4️⃣ Fill weight → trip</button>`:""} <button class="btn small ghost" onclick="poLoad(true)">🔄</button></div>
+<div class="muted" style="font-size:.78rem">Step 0 Create PO → 1 Issue PO to supplier (2 working hrs, WhatsApp msg + lead time) → 2 Followup (order-ready se 1 din pehle) → 3 Order ready confirmation → 4 Fill weight supplier-wise (+4 working hrs) → FMS-2 trip shuru.</div></div>
 <div class="toolbar" style="flex-wrap:wrap;margin-top:.5rem">${TABS.map(x=>`<button class="btn small ${t===x[0]?'':'ghost'}" onclick="window._poTab='${x[0]}';render()">${x[1]}</button>`).join("")}
 <input id="po-q" autocomplete="off" placeholder="🔍 PO / supplier / item…" value="${esc(window._poQ||'')}" oninput="window._poQ=this.value;window._refocusId=this.id;render()" style="max-width:220px"></div>
 ${list.length? list.map(poCard).join("") : `<div class="card empty">Is list mein koi PO nahi.</div>`}`;
@@ -53,19 +55,19 @@ const stepRow=(s,label)=>`<tr class="${s.status==='Done'?'':s.status==='Skipped'
 return `<div class="card" style="margin-top:.6rem;${!issued&&poOverdue(s1.planned_at)?'border-left:4px solid var(--bad)':p.ready_status==='Ready'?'border-left:4px solid var(--ok)':''}">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4rem;align-items:center">
 <div><b style="font-size:1.1rem">${esc(p.pono)}</b> · <b>${esc(p.party_name)}</b> <span class="muted">· ${fmtDate(p.podate)} · by ${esc(p.created_by||"")}</span></div>
-<div>${p.status==="Cancelled"?'<span class="pill p-bad">CANCELLED</span>':issued?poReadyPill(p):'<span class="pill p-blue">Step 1 — Issue PO</span>'}${p.lead_days!=null?` <span class="pill p-gray">Lead ${p.lead_days} din</span>`:""}${p.next_followup&&p.ready_status!=="Ready"?` <span class="pill ${String(p.next_followup)<=todayStr()?'p-warn':'p-gray'}">📞 ${fmtDate(p.next_followup)}</span>`:""}</div></div>
+<div>${p.status==="Cancelled"?'<span class="pill p-bad">CANCELLED</span>':p.status==="Closed"?'<span class="pill p-ok">CLOSED</span>':issued?poReadyPill(p):'<span class="pill p-blue">Step 1 — Issue PO</span>'}${p.trip_no?` <span class="pill p-blue">🚚 ${esc(p.trip_no)}${p.stage?' · '+esc(p.stage):''}</span>`:""}${p.lead_days!=null?` <span class="pill p-gray">Lead ${p.lead_days} din</span>`:""}${p.next_followup&&p.ready_status!=="Ready"?` <span class="pill ${String(p.next_followup)<=todayStr()?'p-warn':'p-gray'}">📞 ${fmtDate(p.next_followup)}</span>`:""}</div></div>
 <div class="tbl-wrap" style="margin-top:.4rem"><table><tr><th>Item</th><th class="r">Qty</th><th>Ready</th></tr>
 ${(p.items||[]).map(i=>`<tr><td>${esc(i.item_name)}</td><td class="r"><b>${num(i.qty)}</b> ${esc(i.unit||"Box")}</td><td>${i.ready?'<span class="pill p-ok" style="font-size:.62rem">✓ ready</span>':''}</td></tr>`).join("")}</table></div>
 ${p.self_notes?`<div style="font-size:.8rem;margin-top:.3rem">🔒 <b>Self notes:</b> ${esc(p.self_notes)}</div>`:""}${p.supplier_notes?`<div style="font-size:.8rem">📤 <b>Supplier notes:</b> ${esc(p.supplier_notes)}</div>`:""}
 <details style="margin-top:.4rem"><summary class="muted" style="cursor:pointer;font-size:.78rem">Steps · planned vs actual</summary>
 <div class="tbl-wrap"><table><tr><th>Step</th><th>Planned</th><th>Actual</th><th>Delay</th><th>By / note</th></tr>
-${stepRow(poStep(p,0),"0 · Create PO")}${stepRow(s1,"1 · Issue PO to supplier")}${stepRow(s2,"2 · Followup with supplier")}${stepRow(s3,"3 · Order ready confirmation")}</table></div>
+${stepRow(poStep(p,0),"0 · Create PO")}${stepRow(s1,"1 · Issue PO to supplier")}${stepRow(s2,"2 · Followup with supplier")}${stepRow(s3,"3 · Order ready confirmation")}${poStep(p,4).step!=null?stepRow(poStep(p,4),"4 · Fill weight supplier-wise"):""}</table></div>
 ${(p.log||[]).length?`<div class="muted" style="font-size:.72rem;margin-top:.3rem">${p.log.slice(0,8).map(l=>`${poFmtTs(l.at)} · ${esc(l.by)} · <b>${esc(l.kind)}</b> ${esc(l.note||"")}`).join("<br>")}</div>`:""}</details>
 ${p.status==="Open"?`<div style="margin-top:.5rem;display:flex;gap:.4rem;flex-wrap:wrap">
 <button class="btn small ghost" onclick="poCopyMsg('${p.pono}')">📋 Copy WhatsApp msg</button>
 ${!issued?`<span style="display:inline-flex;gap:.3rem;align-items:center"><input type="number" id="po-lead-${p.pono}" placeholder="Lead time (din)" min="0" style="width:130px;padding:.4rem"><button class="btn small" onclick="poIssue('${p.pono}')">✅ Step 1 done — Issue PO</button></span>`
-:`${p.ready_status!=="Ready"?`<button class="btn small" onclick="poFollowupForm('${p.pono}')">📞 Followup done</button>`:""}<button class="btn small dark" onclick="poReadyForm('${p.pono}')">📦 Order status</button>`}
-<button class="btn small danger ghost" onclick="poCancel('${p.pono}')">✖ Cancel PO</button></div>`:""}
+:p.trip_no?`<span class="muted" style="font-size:.78rem;align-self:center">Trip ${esc(p.trip_no)} mein — aage FMS-2 se</span>`:`${p.ready_status!=="Ready"?`<button class="btn small" onclick="poFollowupForm('${p.pono}')">📞 Followup done</button>`:""}<button class="btn small dark" onclick="poReadyForm('${p.pono}')">📦 Order status</button>${poStep(p,4).status==="Pending"&&window.poWeightForm?`<button class="btn small" onclick="poWeightForm()">4️⃣ Fill weight</button>`:""}`}
+${!p.trip_no?`<button class="btn small danger ghost" onclick="poCancel('${p.pono}')">✖ Cancel PO</button>`:""}</div>`:""}
 </div>`;
 }
 /* ---------- Step 0: Create PO ---------- */

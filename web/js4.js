@@ -16,7 +16,7 @@ window.WS = await gsRun("wsBootstrap",[]);
 busy(false); render();
 }catch(e){ busy(false); toast("Wholesale load fail: "+e.message); }
 }
-async function wsReload(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; window._PO=null; await wsLoad(true); }
+async function wsReload(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; window._PO=null; window._TR=null; await wsLoad(true); }
 function wsLoadForce(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; busy(true,"Latest data laa rahe hain…"); gsRun("wsBootstrap",[]).then(d=>{ window.WS=d; busy(false); toast("Refreshed ✓"); render(); }).catch(e=>{ busy(false); toast("Refresh fail: "+e.message); }); }
 
 /* ---------- lookups ---------- */
@@ -52,8 +52,8 @@ return v==null? (pl==="P2"? (it.sp1!=null?num(it.sp1):0) : 0) : num(v);
 function vWSAcct(){
 if(!WS){ wsLoad(); return `<div class="card empty">Wholesale data load ho raha hai…</div>`; }
 const t=window._wsTab;
-const MENU=[["dash","▦ Dashboard"],["masters","⚙️ Masters"],["sale","🧾 Sale"],["po","📋 Purchase Orders"+(window._PO?(" ("+poCounts().all+")"):"")],["purchase","📥 Purchase"],["sreturn","↩ Sale Return"],["sorder","📝 Sales Orders ("+wsVouchers("HOLD").filter(v=>v.status==="Open").length+")"],["pending","🚚 Dispatch Status ("+wsVouchers("SALE").filter(v=>v.status==="Active"&&v.dispatch_status!=="Dispatched").length+")"],["payments","💰 Payments"],["stock","🗃 Stock"],["expense","💸 Expense"],["cashbook","📒 Daily Cash Book"],["ledger","📒 Ledgers"],["cheques","🏦 Cheque Register"]];
-const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : wsLedger();
+const MENU=[["dash","▦ Dashboard"],["masters","⚙️ Masters"],["sale","🧾 Sale"],["po","📋 Purchase Orders"+(window._PO?(" ("+poCounts().all+")"):"")],["trips","🚚 Ready to Delivery"+(window._TR?(" ("+trCounts().open+")"):"")],["purchase","📥 Purchase"],["sreturn","↩ Sale Return"],["sorder","📝 Sales Orders ("+wsVouchers("HOLD").filter(v=>v.status==="Open").length+")"],["pending","🚚 Dispatch Status ("+wsVouchers("SALE").filter(v=>v.status==="Active"&&v.dispatch_status!=="Dispatched").length+")"],["payments","💰 Payments"],["stock","🗃 Stock"],["expense","💸 Expense"],["cashbook","📒 Daily Cash Book"],["ledger","📒 Ledgers"],["cheques","🏦 Cheque Register"]];
+const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="trips"?(window.wsTrips?wsTrips():"") : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : wsLedger();
 return `<style>
 .ws-sug{position:absolute;z-index:60;left:0;right:0;top:100%;background:#fff;border:1px solid #cdd;border-radius:8px;max-height:260px;overflow:auto;box-shadow:0 6px 18px #0003;display:none}
 .ws-sug-item{padding:.5rem .6rem;cursor:pointer;border-bottom:1px solid #eef;font-size:.9rem}
@@ -83,6 +83,7 @@ ${(()=>{ if(!window.poCounts) return ""; if(!window._PO){ poLoad(); return ""; }
 <div class="card stat ${c.step1late?'bad':c.step1?'warn':'ok'} click" style="cursor:pointer" onclick="window._wsTab='po';window._poTab='step1';render()"><div class="v">${c.step1}</div><div class="l">1️⃣ PO issue pending${c.step1late?' · '+c.step1late+' LATE':''}</div></div>
 <div class="card stat ${c.fu?'warn':'ok'} click" style="cursor:pointer" onclick="window._wsTab='po';window._poTab='fu';render()"><div class="v">${c.fu}</div><div class="l">📞 Aaj ke supplier followups</div></div>
 <div class="card stat click" style="cursor:pointer" onclick="window._wsTab='po';window._poTab='ready';render()"><div class="v">${c.ready}</div><div class="l">✅ PO ready (maal uthana hai) · 🟡 ${c.half} half</div></div>
+${(()=>{ if(!window.trCounts) return ""; if(!window._TR){ trLoad(); return ""; } const tc=trCounts(); return `<div class="card stat ${tc.late?'bad':tc.open?'warn':'ok'} click" style="cursor:pointer" onclick="window._wsTab='trips';render()"><div class="v">${tc.open}</div><div class="l">🚚 Lorry trips open${tc.late?' · '+tc.late+' LATE':''}</div></div>`; })()}
 </div>`; })()}
 <div class="muted" style="margin-top:.8rem;font-size:.78rem">Pending Dispatches module (status update) agla step — abhi count sab Active sale bills ka. Baaki 2 cards ki jagah reserve hai, functionalities discuss karke daalenge.</div>`;
 }
@@ -187,7 +188,7 @@ window._wsRows = hold? (hold.items||[]).map(i=>({item_code:i.item_code, warehous
 window._wsVT=T; window._wsHold=(hold&&!editing)? hold.vno:""; window._wsEditVno= editing? hold.vno : "";
 const party=hold? hold.party_code : "";
 const ttl=(T==="PURCHASE"?"Purchase Voucher":T==="SALE"?"Sale Voucher":T==="HOLD"?"Sales Order":"Sale Return");
-openModal(editing? "✎ Edit "+hold.vno+" — "+ttl : (hold?"Sales Order → ":"")+ttl, `
+openModal(editing? "✎ Edit "+hold.vno+" — "+ttl : (hold&&!opts.prefill?"Sales Order → ":"")+(opts.prefill?"📥 PO → ":"")+ttl, `
 <div class="form-grid">
 <div><label>${isP?"Supplier":"Dealer"} <span class="req">*</span> <span class="muted" style="text-transform:none">(type karo)</span></label>
 <div class="ws-ta"><input id="wsv-party-in" autocomplete="off" placeholder="${isP?'Supplier':'Dealer'} type karo…" value="${party?esc((wsPartyByCode(party)||{}).name||''):''}" oninput="wsPartySuggest(this)" onblur="setTimeout(()=>wsSugHide('wsv-party-sug'),200)" style="width:100%;box-sizing:border-box;padding:.5rem"><div class="ws-sug" id="wsv-party-sug"></div></div>
@@ -329,6 +330,7 @@ if(window._wsVT==="HOLD"&&window._wsTab==="sale") window._wsTab="sorder";
 try{ alog("ws_voucher", res.vno); }catch(_e){}
 window.WS=null; await wsLoad(); // pehle fresh data, phir print offer (warna naya voucher print mein nahi milta)
 // v46: auto-print popup band — print button se hi print
+if(window._trPVctx && window.trCloseForm){ const c=window._trPVctx; window._trPVctx=null; window._trPV=window._trPV||{}; (window._trPV[c.tno]=window._trPV[c.tno]||{})[c.code]=res.vno; window._wsTab="trips"; render(); trCloseForm(c.tno); } // v53: FMS-2 step 7
 }catch(e){ busy(false); toast(e.message); }
 saveDone("wsv");
 }
@@ -1058,5 +1060,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v6 — purchase orders";
+window._WS_BUILD="WS v7 — FMS-2 trips";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
