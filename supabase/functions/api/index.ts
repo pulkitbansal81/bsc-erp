@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v3 — Supabase (wholesale + retail SO)";
+const SERVER_BUILD = "srv sb-v4 — Supabase (ws cashbook)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1021,6 +1021,9 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPayCancel": return await wsRowCancel("ws_payments", "pno", S(args?.[0]), ur.name);
       case "wsExp": return await wsExpSave((args?.[0] || {}) as Record<string, unknown>, ur.name);
       case "wsExpCancel": return await wsRowCancel("ws_expenses", "eno", S(args?.[0]), ur.name);
+      case "wsCashbook": return await wsRpc("ws_cashbook", { p_date: S(args?.[0]) || new Date().toISOString().slice(0, 10) }); // v49
+      case "wsCashOpening": { await requireOwner(ctx); return await wsRpc("ws_cash_set_opening", { p_date: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name }); }
+      case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsItemLedger": return await wsRpc("ws_item_ledger", { p_item: S(args?.[0]) });
       case "wsPartyLedger": return await wsRpc("ws_party_ledger", { p_party: S(args?.[0]) });
     }
