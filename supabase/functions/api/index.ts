@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v5 — Supabase (ws exp lists)";
+const SERVER_BUILD = "srv sb-v6 — Supabase (purchase orders)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1026,6 +1026,13 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsCashOpening": { await requireOwner(ctx); return await wsRpc("ws_cash_set_opening", { p_date: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name }); }
       case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsLists": return await wsRpc("ws_lists", {}); // v50: vehicles / salary people
+      // v52: Purchase Orders (FMS step 0–3)
+      case "wsPoList": return await wsRpc("ws_po_list", { p_limit: 300 });
+      case "wsPoCreate": { const v = { ...((args?.[0] || {}) as Record<string, unknown>), created_by: ur.name }; const r = await wsRpc("ws_po_create", { p_v: v, p_items: args?.[1] || [] }); try { await accessLog(ctx.u, ur.name, ur.role, "ws_po_create", S((r as Record<string, unknown>)?.pono), 1, ctx.imp); } catch (_) { /* */ } return r; }
+      case "wsPoIssue": return await wsRpc("ws_po_issue", { p_pono: S(args?.[0]), p_lead: Number(args?.[1]), p_by: ur.name });
+      case "wsPoFollowup": return await wsRpc("ws_po_followup", { p_pono: S(args?.[0]), p_note: S(args?.[1]), p_next: S(args?.[2]) || null, p_by: ur.name });
+      case "wsPoReady": return await wsRpc("ws_po_ready", { p_pono: S(args?.[0]), p_status: S(args?.[1]), p_ready: args?.[2] || [], p_note: S(args?.[3]), p_by: ur.name });
+      case "wsPoCancel": return await wsRpc("ws_po_cancel", { p_pono: S(args?.[0]), p_by: ur.name });
       case "wsListAdd": return await wsRpc("ws_list_add", { p_kind: S(args?.[0]), p_name: S(args?.[1]), p_by: ur.name });
       case "wsExpSummary": return await wsRpc("ws_exp_summary", { p_from: S(args?.[0]), p_to: S(args?.[1]), p_cat: S(args?.[2]) });
       case "wsItemLedger": return await wsRpc("ws_item_ledger", { p_item: S(args?.[0]) });
