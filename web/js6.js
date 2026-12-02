@@ -213,4 +213,27 @@ async function poCancel(pono){
 if(!confirm(pono+" cancel karna hai?")) return;
 busy(true,"…"); try{ await gsRun("wsPoCancel",[pono]); busy(false); toast("Cancelled"); await poLoad(true); }catch(e){ busy(false); toast(e.message); }
 }
+/* ---------- Item ka purchase status (Stock → item ledger) · v52.1 ----------
+ * Latest PO (jo is item ko contain karta hai, Cancelled/Closed chhod ke) ke hisaab se:
+ *  koi PO nahi → "No order placed in factory" · PO open → "In production" · item/PO Ready → "Item ready in factory" · stage In Transit → "In transit" */
+function poItemStatus(code){
+const L=(window._PO||[]).filter(p=>p.status==="Open" && (p.items||[]).some(i=>i.item_code===code)).sort((a,b)=>String(a.created_at)<String(b.created_at)?1:-1);
+if(!L.length) return {key:"none", label:"No order placed in factory", cls:"p-gray", pos:L};
+const p=L[0], it=(p.items||[]).find(i=>i.item_code===code);
+if(p.stage==="In Transit") return {key:"transit", label:"In transit", cls:"p-blue", po:p, pos:L};
+if(p.ready_status==="Ready" || (it&&it.ready)) return {key:"ready", label:"Item ready in factory", cls:"p-ok", po:p, pos:L};
+return {key:"prod", label:"In production", cls:"p-warn", po:p, pos:L};
+}
+function poItemStatusBtn(code){ return `<button class="btn small dark" style="margin-left:.6rem" onclick="poItemStatusShow('${code}')">🏭 Check Purchase status</button>`; }
+async function poItemStatusShow(code){
+if(!window._PO){ busy(true,"PO status…"); try{ window._PO=await gsRun("wsPoList",[]); }catch(e){ busy(false); return toast(e.message); } busy(false); }
+const st=poItemStatus(code); const it=wsItemByCode(code)||{};
+openModal("🏭 Purchase status — "+(it.name||code), `
+<div style="text-align:center;padding:.6rem 0"><span class="pill ${st.cls}" style="font-size:1.05rem;padding:.4rem .9rem">${esc(st.label).toUpperCase()}</span>
+${st.po?`<div class="muted" style="margin-top:.4rem">Latest PO: <b>${esc(st.po.pono)}</b> · ${esc(st.po.party_name)} · ${fmtDate(st.po.podate)}${st.po.lead_days!=null?' · lead '+st.po.lead_days+' din':''}${st.po.next_followup&&st.po.ready_status!=="Ready"?' · followup '+fmtDate(st.po.next_followup):''}</div>`:""}</div>
+${st.pos.length?`<div class="tbl-wrap"><table><tr><th>PO</th><th>Date</th><th>Supplier</th><th class="r">Qty</th><th>Status</th></tr>
+${st.pos.map(p=>{const i=(p.items||[]).find(x=>x.item_code===code)||{}; return `<tr><td><b>${esc(p.pono)}</b></td><td>${fmtDate(p.podate)}</td><td>${esc(p.party_name)}</td><td class="r">${num(i.qty)} ${esc(i.unit||"Box")}</td><td>${p.stage==="In Transit"?'<span class="pill p-blue">In transit</span>':(p.ready_status==="Ready"||i.ready)?'<span class="pill p-ok">Ready</span>':poStep(p,1).status!=="Done"?'<span class="pill p-gray">PO issue pending</span>':'<span class="pill p-warn">In production</span>'}</td></tr>`;}).join("")}</table></div>`:'<div class="muted" style="text-align:center">Is item ka koi open PO nahi.</div>'}
+<div style="margin-top:.6rem;text-align:right"><button class="btn small ghost" onclick="window._wsTab='po';window._poTab='all';window._poQ='${esc(it.name||code)}';closeModal();render()">📋 Purchase Orders mein dekho</button> <button class="btn small ghost" onclick="closeModal()">Close</button></div>`);
+}
+window.poItemStatusBtn=poItemStatusBtn; window.poItemStatus=poItemStatus;
 window.wsPO=wsPO; window.poCounts=poCounts;

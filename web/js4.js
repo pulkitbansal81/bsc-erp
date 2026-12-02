@@ -655,7 +655,7 @@ return `<button class="btn small ghost" onclick="window._wsStItem='';window._wsL
 <div class="card" style="margin-top:.5rem">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;border-bottom:2px solid var(--brand);padding-bottom:.4rem;margin-bottom:.5rem">
 <b style="color:var(--bad);font-size:1.05rem">${esc(it.name||code)}</b>
-<span class="muted">CATEGORY: <b>${esc(wsCatName(it.category_code))}</b> · ITEMCODE: <b>${esc(code)}</b> · Closing: <b>${q2(wsStockOf(code))}</b></span>
+<span class="muted">CATEGORY: <b>${esc(wsCatName(it.category_code))}</b> · ITEMCODE: <b>${esc(code)}</b> · Closing: <b>${q2(wsStockOf(code))}</b> ${window.poItemStatusBtn?poItemStatusBtn(code):""}</span>
 </div>
 ${batches.length? `<div style="font-size:1rem;font-weight:700;margin-bottom:.6rem;line-height:1.7"><span class="muted" style="font-size:.78rem;font-weight:600">BATCHWISE STOCK:</span> ${batches.map(b=>`<span style="display:inline-block;background:var(--line);border-radius:6px;padding:.1rem .5rem;margin:.1rem .2rem 0 0">${esc(wsWhName(b.warehouse_code))} · ${esc(b.batch||"(no batch)")} = <span style="font-size:1.1rem">${q2(b.qty)}</span></span>`).join(" ")}</div>`:""}
 ${body}</div>`;
