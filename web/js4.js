@@ -16,7 +16,7 @@ window.WS = await gsRun("wsBootstrap",[]);
 busy(false); render();
 }catch(e){ busy(false); toast("Wholesale load fail: "+e.message); }
 }
-async function wsReload(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; window._PO=null; window._TR=null; await wsLoad(true); }
+async function wsReload(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; window._PO=null; window._TR=null; window._RL=null; await wsLoad(true); }
 function wsLoadForce(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; busy(true,"Latest data laa rahe hain…"); gsRun("wsBootstrap",[]).then(d=>{ window.WS=d; busy(false); toast("Refreshed ✓"); render(); }).catch(e=>{ busy(false); toast("Refresh fail: "+e.message); }); }
 
 /* ---------- lookups ---------- */
@@ -1060,5 +1060,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v7 — FMS-2 trips";
+window._WS_BUILD="WS v7.1 — order ready list";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

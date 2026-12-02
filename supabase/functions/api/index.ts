@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v7 — Supabase (FMS-2 trips)";
+const SERVER_BUILD = "srv sb-v8 — Supabase (order ready list)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1036,6 +1036,8 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPoEditItems": return await wsRpc("ws_po_edit_items", { p_pono: S(args?.[0]), p_items: args?.[1] || [], p_by: ur.name, p_note: S(args?.[2]) });
       // v53: FMS-2 trips (ready → delivery)
       case "wsTripList": return await wsRpc("ws_trip_list", { p_limit: 200 });
+      case "wsReadyList": return await wsRpc("ws_ready_list", {});
+      case "wsPoWeight": return await wsRpc("ws_po_weight", { p_party: S(args?.[0]), p_weight: Number(args?.[1]), p_by: ur.name });
       case "wsTripCreate": return await wsRpc("ws_trip_create", { p_v: args?.[0] || {}, p_by: ur.name });
       case "wsTripPrice": return await wsRpc("ws_trip_price", { p_tno: S(args?.[0]), p_note: S(args?.[1]), p_by: ur.name });
       case "wsTripBook": return await wsRpc("ws_trip_book", { p_tno: S(args?.[0]), p_v: args?.[1] || {}, p_by: ur.name });

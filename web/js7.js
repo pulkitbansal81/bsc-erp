@@ -14,32 +14,56 @@ function trStep(t,n){ return (t.steps||[]).find(s=>s.step===n)||{}; }
 function trCurStep(t){ const s=(t.steps||[]).find(s=>s.status==="Pending"); return s? s.step : 99; }
 function trCounts(){ const L=(window._TR||[]).filter(t=>t.status==="Open"); return { open:L.length, late:L.filter(t=>(t.steps||[]).some(s=>s.status==="Pending"&&s.planned_at&&poOverdue(s.planned_at))).length }; }
 
-/* ---------- FMS-1 step 4: fill weight supplier-wise ---------- */
-function poReadySuppliers(){ // open POs with ready/half-ready items, abhi kisi trip mein nahi — supplier-wise
+/* ---------- FMS-1 step 4: fill weight supplier-wise → ORDER READY LIST ---------- */
+window._RL=null;
+async function rlLoad(force){ if(window._RL && !force) return; try{ window._RL=await gsRun("wsReadyList",[]); }catch(e){ window._RL=window._RL||[]; toast("Ready list: "+e.message); } render(); }
+function poReadySuppliers(){ // step 4 pending: ready/half-ready POs jinka weight abhi nahi bhara (trip mein nahi)
 const M={};
-(window._PO||[]).filter(p=>p.status==="Open" && !p.trip_no && (p.ready_status==="Ready"||p.ready_status==="Half Ready")).forEach(p=>{ (M[p.party_code]=M[p.party_code]||{code:p.party_code,name:p.party_name,pos:[]}).pos.push(p); });
+(window._PO||[]).filter(p=>p.status==="Open" && !p.trip_no && poStep(p,4).status==="Pending").forEach(p=>{ (M[p.party_code]=M[p.party_code]||{code:p.party_code,name:p.party_name,pos:[]}).pos.push(p); });
 return Object.values(M).sort((a,b)=>a.name.localeCompare(b.name));
 }
-function poWeightForm(){
-const S=poReadySuppliers();
-if(!S.length) return toast("Koi ready PO nahi (ya sab pehle se trip mein hain).");
-openModal("4️⃣ Fill weight supplier-wise → Order ready list (FMS-2 start)", `
-<div class="muted" style="font-size:.78rem">Jo factories ek hi lorry mein club karni hain unhe tick karo aur har factory ka ready maal ka weight (ton) likho. Save par in POs ka Step 4 Done + naya trip (FMS-2) shuru.</div>
-${S.map((s,i)=>`<div class="card" style="margin-top:.5rem;padding:.6rem .8rem"><label class="rad" style="display:flex;gap:.5rem;align-items:center;margin:0"><input type="checkbox" class="po-w-chk" value="${s.code}" style="width:auto"> <b style="flex:1">${esc(s.name)}</b> <input type="number" step="0.01" min="0" class="po-w-wt" data-code="${s.code}" placeholder="Weight (ton)" style="width:140px;padding:.4rem"></label>
-<div class="muted" style="font-size:.74rem;margin-top:.3rem">${s.pos.map(p=>`${esc(p.pono)} (${p.ready_status}${p.ready_status==="Half Ready"?": "+(p.items||[]).filter(i=>i.ready).map(i=>esc(i.item_name)).join(", "):""})`).join(" · ")}</div></div>`).join("")}
-<div style="margin-top:.5rem"><label>Comments</label><input id="po-w-cm"></div>
-<div style="margin-top:.8rem"><button class="btn" onclick="poWeightSave()">Save → Start FMS-2</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+function poWeightForm(code){ // ek supplier ka weight (FMS-1 step 4)
+const S=poReadySuppliers(); const s=code? S.find(x=>x.code===code) : null;
+if(!S.length) return toast("Koi PO weight ke liye pending nahi.");
+if(!s){ // supplier chuno
+openModal("4️⃣ Fill weight supplier-wise", `<div class="muted" style="font-size:.78rem">Kis factory ka maal ready hai — chuno, phir weight likho.</div>
+${S.map(x=>`<div class="rowline" style="cursor:pointer" onclick="poWeightForm('${x.code}')"><span><b>${esc(x.name)}</b> <span class="muted">${x.pos.map(p=>esc(p.pono)+" ("+p.ready_status+")").join(", ")}</span></span><b>→</b></div>`).join("")}`);
+return; }
+openModal("4️⃣ "+s.name+" — ready maal ka weight", `
+<div class="muted" style="font-size:.78rem">POs: ${s.pos.map(p=>`<b>${esc(p.pono)}</b> (${p.ready_status}${p.ready_status==="Half Ready"?": "+(p.items||[]).filter(i=>i.ready).map(i=>esc(i.item_name)).join(", "):""})`).join(" · ")}</div>
+<label style="margin-top:.5rem">Factory mein kitna maal ready hai (ton) <span class="req">*</span></label><input type="number" step="0.01" min="0" id="po-w-wt" style="font-size:1.2rem;font-weight:700">
+<div class="muted" style="font-size:.74rem;margin-top:.3rem">OK par ye factory <b>Order Ready List</b> mein aa jayegi (Ready to Delivery → step 0) aur in POs ka step 4 Done.</div>
+<div style="margin-top:.8rem"><button class="btn" onclick="poWeightSave('${s.code}')">✅ OK — ready list mein daalo</button> <button class="btn ghost" onclick="poWeightForm()">← Back</button></div>`);
+setTimeout(()=>{ const e=$("po-w-wt"); if(e) e.focus(); },50);
 }
-async function poWeightSave(){
-const chk=[...document.querySelectorAll(".po-w-chk:checked")].map(x=>x.value);
-if(!chk.length) return toast("Kam se kam ek factory tick karo.");
-const sup=chk.map(code=>{ const w=document.querySelector('.po-w-wt[data-code="'+code+'"]'); return {party_code:code, weight:num(w?w.value:0)}; });
-const nw=sup.find(x=>!(x.weight>0)); if(nw) return toast("Har tick ki hui factory ka weight likho.");
-busy(true,"Order ready list ban rahi hai…");
-try{ const r=await gsRun("wsTripCreate",[{suppliers:sup, comments:$("po-w-cm").value||""}]); busy(false); closeModal(); toast(r.tno+" shuru ✓ — ab Step 1: Price try for lorry"); window._PO=null; window._TR=null; window._wsTab="trips"; await poLoad(true); await trLoad(true); }
+async function poWeightSave(code){
+const w=num($("po-w-wt").value); if(!(w>0)) return toast("Weight (ton) likho.");
+busy(true,"Saving…");
+try{ await gsRun("wsPoWeight",[code, w]); busy(false); closeModal(); toast("Ready list mein add ✓ — "+w+" ton"); window._PO=null; window._RL=null; await poLoad(true); await rlLoad(true); }
 catch(e){ busy(false); toast(e.message); }
 }
-
+/* Order ready list view (FMS-2 step 0) — "Anmol – 30 Ton" · click → POs */
+function rlView(){
+if(!window._RL){ rlLoad(); return `<div class="card empty">Order ready list load…</div>`; }
+const L=window._RL||[]; const tot=L.reduce((a,x)=>a+num(x.weight),0);
+return `<div class="card" style="margin-top:.5rem"><div class="section-h"><h3>📝 Step 0 — Order Ready List</h3><div class="ln"></div><span class="pill p-gray">${L.length} factories · ${q2(tot)} T</span> <button class="btn small ghost" onclick="rlLoad(true)">🔄</button></div>
+${L.length? L.map(x=>`<div class="rowline" style="cursor:pointer;font-size:1rem" onclick="rlShowPos('${x.party_code}')"><span><b>${esc(x.party_name)}</b> <span class="muted" style="font-size:.75rem">· ${(x.pos||[]).length} PO · ${x.updated_by?esc(x.updated_by)+" · ":""}${x.updated_at?poFmtTs(x.updated_at):""}</span></span><b style="font-size:1.1rem">${num(x.weight)} Ton</b></div>`).join("")
+: '<div class="muted">List khaali — FMS-1 step 4 mein weight bharo.</div>'}
+${L.length?`<div style="margin-top:.6rem"><button class="btn" onclick="trCreate()">🚚 Naya trip shuru (step 1 → price try)</button></div>`:""}</div>`;
+}
+function rlShowPos(code){
+const x=(window._RL||[]).find(y=>y.party_code===code); if(!x) return;
+const pos=(window._PO||[]).filter(p=>(x.pos||[]).includes(p.pono));
+openModal(x.party_name+" — "+num(x.weight)+" Ton ready", `
+${pos.length? pos.map(p=>`<div class="card" style="margin-top:.4rem;padding:.6rem .8rem"><b>${esc(p.pono)}</b> · ${fmtDate(p.podate)} · ${poReadyPill(p)}
+<table style="width:100%;margin-top:.3rem"><tr><th>Item</th><th class="r">Qty</th><th>Ready</th></tr>${(p.items||[]).map(i=>`<tr><td>${esc(i.item_name)}</td><td class="r"><b>${num(i.qty)}</b> ${esc(i.unit||"Box")}</td><td>${i.ready?'✓':''}</td></tr>`).join("")}</table></div>`).join("") : `<div class="muted">POs: ${(x.pos||[]).map(esc).join(", ")}</div>`}
+<div style="margin-top:.6rem"><button class="btn small ghost" onclick="poWeightEdit('${code}',${num(x.weight)})">✎ Weight badlo</button> <button class="btn small ghost" onclick="closeModal()">Close</button></div>`);
+}
+function poWeightEdit(code, w){ const x=(window._RL||[]).find(y=>y.party_code===code)||{}; openModal("✎ "+(x.party_name||code)+" — weight", `<label>Weight (ton)</label><input type="number" step="0.01" id="po-w-wt" value="${w}"><div style="margin-top:.8rem"><button class="btn" onclick="poWeightSave('${code}')">Save</button></div>`); }
+async function trCreate(){
+if(!confirm("Naya lorry trip shuru karein? (Step 1: price try 2 working hrs mein)")) return;
+busy(true,"…"); try{ const r=await gsRun("wsTripCreate",[{comments:""}]); busy(false); toast(r.tno+" shuru ✓"); window._TR=null; await trLoad(true); }catch(e){ busy(false); toast(e.message); }
+}
 /* ---------- FMS-2 page ---------- */
 function wsTrips(){
 if(!window._TR){ trLoad(); return `<div class="card empty">Trips load…</div>`; }
@@ -47,8 +71,9 @@ if(!window._PO) poLoad();
 const t=window._trTab; const all=window._TR||[];
 let list= t==="open"? all.filter(x=>x.status==="Open") : t==="closed"? all.filter(x=>x.status==="Closed") : all.filter(x=>x.status==="Cancelled");
 const c=trCounts();
-return `<div class="card"><div class="section-h"><h3>🚚 Purchase FMS-2 — Ready to Delivery</h3><div class="ln"></div><button class="btn" onclick="poWeightForm()">4️⃣ Fill weight → naya trip</button> <button class="btn small ghost" onclick="trLoad(true)">🔄</button></div>
-<div class="muted" style="font-size:.78rem">0 Order ready list → 1 Price try for lorry → 2 Book lorry (PO "In transit") → 3 Dispatch slips (PO sync) → 4 Print DSPO → 5 Receive & QC → 6 Problem to factory (Fail) → 7 Purchase voucher & PO close.</div></div>
+return `<div class="card"><div class="section-h"><h3>🚚 Purchase FMS-2 — Ready to Delivery</h3><div class="ln"></div><button class="btn small ghost" onclick="trLoad(true);rlLoad(true)">🔄</button></div>
+<div class="muted" style="font-size:.78rem">0 Order ready list (FMS-1 step 4 se) → 1 Price try for lorry → 2 Book lorry: list se factories + others (PO "In transit") → 3 Dispatch slips (PO sync) → 4 Print DSPO → 5 Receive & QC → 6 Problem to factory (Fail) → 7 Purchase voucher & PO close.</div></div>
+${rlView()}
 <div class="toolbar" style="margin-top:.5rem"><button class="btn small ${t==='open'?'':'ghost'}" onclick="window._trTab='open';render()">Open (${c.open}${c.late?' · '+c.late+' late':''})</button><button class="btn small ${t==='closed'?'':'ghost'}" onclick="window._trTab='closed';render()">Closed</button><button class="btn small ${t==='cancelled'?'':'ghost'}" onclick="window._trTab='cancelled';render()">Cancelled</button></div>
 ${list.length? list.map(trCard).join("") : `<div class="card empty">Koi trip nahi.</div>`}`;
 }
@@ -59,7 +84,7 @@ const stepRow=(s)=>`<tr class="${s.status==='Skipped'?'muted':''}" style="${s.st
 const sup=(t.suppliers||[]).filter(s=>s.included!==false);
 return `<div class="card" style="margin-top:.6rem;${late?'border-left:4px solid var(--bad)':t.status==='Closed'?'border-left:4px solid var(--ok)':''}">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4rem;align-items:center">
-<div><b style="font-size:1.1rem">${esc(t.tno)}</b> · ${sup.map(s=>`<b>${esc(s.party_name)}</b> ${num(s.weight)}T${s.crossing?' <span class="pill p-warn" style="font-size:.6rem">crossing</span>':''}`).join(" + ")} <span class="muted">· ${poFmtTs(t.created_at)} · ${esc(t.created_by||"")}</span></div>
+<div><b style="font-size:1.1rem">${esc(t.tno)}</b> · ${sup.length? sup.map(s=>`<b>${esc(s.party_name)}</b> ${num(s.weight)}T${!s.party_code?' <span class="muted" style="font-size:.65rem">(other)</span>':''}${s.crossing?' <span class="pill p-warn" style="font-size:.6rem">crossing</span>':''}`).join(" + ") : '<span class="muted">factories step 2 (book lorry) par chunenge</span>'} <span class="muted">· ${poFmtTs(t.created_at)} · ${esc(t.created_by||"")}</span></div>
 <div>${t.status!=="Open"?`<span class="pill ${t.status==='Closed'?'p-ok':'p-bad'}">${t.status.toUpperCase()}</span>`:`<span class="pill p-blue">Step ${cur}: ${esc(TR_NAMES[cur]||"")}</span>`}${t.vehicle_no?` <span class="pill p-gray">🚛 ${esc(t.vehicle_no)}</span>`:""}${t.qc_result?` <span class="pill ${t.qc_result==='Pass'?'p-ok':'p-bad'}">QC ${esc(t.qc_result)}</span>`:""}${t.dspo_sno?` <span class="pill p-gray">DSPO ${esc(t.dspo_sno)}</span>`:""}</div></div>
 <div class="muted" style="font-size:.78rem;margin-top:.3rem">POs: ${(t.pos||[]).map(p=>`<b>${esc(p.pono)}</b> (${esc(p.party_name)}, ${(p.items||[]).length} items)`).join(" · ")||"—"}${t.comments?` · 💬 ${esc(t.comments)}`:""}${t.driver_no?` · 📞 driver ${esc(t.driver_no)}`:""}${t.rate!=null?` · rate ${money(t.rate)}`:""}</div>
 <details style="margin-top:.4rem" ${t.status==="Open"?"open":""}><summary class="muted" style="cursor:pointer;font-size:.78rem">Steps · planned vs actual</summary>
@@ -82,24 +107,32 @@ function trPriceForm(tno){ openModal("1 · Price try for lorry — "+tno, `<labe
 /* step 2 */
 function trBookForm(tno){
 const t=trOf(tno); if(!t) return;
+const L=window._RL||[];
+window._trOthers=[{name:"",weight:""}];
 openModal("2 · Book lorry — "+tno, `
 <div class="form-grid">
 <div><label>Vehicle number <span class="req">*</span></label><input id="tr-veh" placeholder="PB10 AB 1234" style="text-transform:uppercase"></div>
 <div><label>Driver number</label><input id="tr-drv" placeholder="98xxxxxxxx"></div>
 <div><label>Rate (₹)</label><input type="number" id="tr-rate"></div>
 </div>
-<div class="muted" style="font-size:.74rem;font-weight:700;margin-top:.5rem">FACTORIES (is lorry mein) · crossing = chhoti gadi se load karke badi gadi wali factory par</div>
-${(t.suppliers||[]).map(s=>`<div style="display:flex;gap:.6rem;align-items:center;padding:.3rem 0;border-bottom:1px dashed var(--line)"><label class="rad" style="margin:0;flex:1"><input type="checkbox" class="tr-f-inc" value="${s.party_code}" checked style="width:auto"> <b>${esc(s.party_name)}</b> <span class="muted">${num(s.weight)}T</span></label><label class="rad" style="margin:0"><input type="checkbox" class="tr-f-cr" value="${s.party_code}" style="width:auto"> crossing</label></div>`).join("")}
+<div class="muted" style="font-size:.74rem;font-weight:700;margin-top:.5rem">FACTORIES — Order ready list se (is lorry mein kaun si) · crossing = chhoti gadi se load karke badi gadi wali factory par</div>
+${L.length? L.map(s=>`<div style="display:flex;gap:.6rem;align-items:center;padding:.3rem 0;border-bottom:1px dashed var(--line)"><label class="rad" style="margin:0;flex:1"><input type="checkbox" class="tr-f-inc" value="${s.party_code}" style="width:auto"> <b>${esc(s.party_name)}</b> <span class="muted">${num(s.weight)} T · ${(s.pos||[]).join(", ")}</span></label><label class="rad" style="margin:0"><input type="checkbox" class="tr-f-cr" value="${s.party_code}" style="width:auto"> crossing</label></div>`).join("") : '<div class="muted">Ready list khaali.</div>'}
+<div class="muted" style="font-size:.74rem;font-weight:700;margin-top:.6rem">OTHERS — "Name" – "Weight" (bina PO ka maal / dusri factory)</div>
+<div id="tr-others"></div><button class="btn small ghost" onclick="window._trOthers.push({name:'',weight:''});trOthersRender()">＋ Other</button>
 <div style="margin-top:.5rem"><label>Comments</label><input id="tr-cm" value="${esc(t.comments||"")}"></div>
-<div class="muted" style="font-size:.74rem;margin-top:.3rem">Save par in factories ke POs ka status <b>In transit</b> ho jayega. Untick factory trip se hat jayegi (uske POs dobara ready list mein).</div>
+<div class="muted" style="font-size:.74rem;margin-top:.3rem">Save par chuni factories ke POs is trip mein aa jayenge, status <b>In transit</b>, aur ready list se hat jayenge.</div>
 <div style="margin-top:.8rem"><button class="btn" onclick="trBookSave('${tno}')">🚛 Lorry booked — Step 2 done</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+trOthersRender();
 }
+function trOthersRender(){ const el=$("tr-others"); if(!el) return; el.innerHTML=window._trOthers.map((o,i)=>`<div style="display:flex;gap:.4rem;margin-top:.3rem"><input placeholder="Name" value="${esc(o.name)}" oninput="window._trOthers[${i}].name=this.value" style="flex:1"><input type="number" step="0.01" placeholder="Weight (T)" value="${o.weight}" oninput="window._trOthers[${i}].weight=this.value" style="width:120px"><label class="rad" style="margin:0;white-space:nowrap"><input type="checkbox" style="width:auto" onchange="window._trOthers[${i}].crossing=this.checked"> crossing</label><button class="btn small ghost" onclick="window._trOthers.splice(${i},1);trOthersRender()">✖</button></div>`).join(""); }
 async function trBookSave(tno){
 const veh=String($("tr-veh").value||"").trim().toUpperCase(); if(!veh) return toast("Vehicle number likho.");
-const inc=[...document.querySelectorAll(".tr-f-inc")].map(x=>({party_code:x.value, included:!!x.checked, crossing:false}));
+const inc=[...document.querySelectorAll(".tr-f-inc:checked")].map(x=>({party_code:x.value, crossing:false}));
 [...document.querySelectorAll(".tr-f-cr:checked")].forEach(x=>{ const f=inc.find(y=>y.party_code===x.value); if(f) f.crossing=true; });
-if(!inc.some(f=>f.included)) return toast("Kam se kam ek factory include karo.");
-await trAct("wsTripBook",[tno,{vehicle_no:veh, driver_no:$("tr-drv").value||"", rate:num($("tr-rate").value)||null, comments:$("tr-cm").value||"", factories:inc}],"Lorry booked ✓ — POs In transit. Ab dispatch slips lo.");
+const others=(window._trOthers||[]).filter(o=>String(o.name||"").trim()).map(o=>({name:o.name.trim(), weight:num(o.weight), crossing:!!o.crossing}));
+if(!inc.length && !others.length) return toast("Kam se kam ek factory chuno.");
+const r=await trAct("wsTripBook",[tno,{vehicle_no:veh, driver_no:$("tr-drv").value||"", rate:num($("tr-rate").value)||null, comments:$("tr-cm").value||"", factories:inc, others}],"Lorry booked ✓ — POs In transit. Ab dispatch slips lo.");
+if(r){ window._RL=null; rlLoad(true); }
 }
 /* step 3: dispatch slips → PO sync (edit items) */
 function trSlipsView(tno){
@@ -181,5 +214,5 @@ const items=pos.flatMap(p=>(p.items||[]).map(i=>({item_code:i.item_code, warehou
 window._trPVctx={tno, code};
 wsOpenVoucher("PURCHASE", {vno:"", party_code:code, items, notes:"PO: "+pos.map(p=>p.pono).join(", ")+" · "+tno}, {prefill:true});
 }
-async function trCancel(tno){ if(!confirm(tno+" cancel? POs ready list mein wapas aa jayenge.")) return; await trAct("wsTripCancel",[tno],"Trip cancelled"); }
-window.wsTrips=wsTrips; window.trCounts=trCounts; window.poWeightForm=poWeightForm;
+async function trCancel(tno){ if(!confirm(tno+" cancel? POs ready list mein wapas aa jayenge.")) return; await trAct("wsTripCancel",[tno],"Trip cancelled"); window._RL=null; rlLoad(true); }
+window.wsTrips=wsTrips; window.trCounts=trCounts; window.poWeightForm=poWeightForm; window.rlView=rlView;
