@@ -653,7 +653,7 @@ return `<button class="btn small ghost" onclick="window._wsStItem='';window._wsL
 <b style="color:var(--bad);font-size:1.05rem">${esc(it.name||code)}</b>
 <span class="muted">CATEGORY: <b>${esc(wsCatName(it.category_code))}</b> · ITEMCODE: <b>${esc(code)}</b> · Closing: <b>${wsStockOf(code)}</b></span>
 </div>
-${batches.length? `<div class="muted" style="font-size:.78rem;margin-bottom:.5rem"><b>Batchwise:</b> ${batches.map(b=>`${esc(wsWhName(b.warehouse_code))} · ${esc(b.batch||"(no batch)")} = <b>${num(b.qty)}</b>`).join(" &nbsp;|&nbsp; ")}</div>`:""}
+${batches.length? `<div style="font-size:1rem;font-weight:700;margin-bottom:.6rem;line-height:1.7"><span class="muted" style="font-size:.78rem;font-weight:600">BATCHWISE STOCK:</span> ${batches.map(b=>`<span style="display:inline-block;background:var(--line);border-radius:6px;padding:.1rem .5rem;margin:.1rem .2rem 0 0">${esc(wsWhName(b.warehouse_code))} · ${esc(b.batch||"(no batch)")} = <span style="font-size:1.1rem">${num(b.qty)}</span></span>`).join(" ")}</div>`:""}
 ${body}</div>`;
 }
 function wsOpenOpening(){
@@ -879,9 +879,9 @@ const ops=(R.openings||[]).filter(o=>o.date<=date).sort((a,b)=>a.date<b.date?1:-
 let base, start;
 if(o && o.date>=R.from){ base=num(o.amount); start=o.date; } else { base=num(R.opening_at_from); start=R.from; }
 let net=0; E.forEach(e=>{ if(e.d>=start && e.d<date) net+= e.kind==="IN"? num(e.amount) : -num(e.amount); });
-const rows=E.filter(e=>e.d===date);
+const rows=E.filter(e=>e.d===date), bank=(R.bank||[]).filter(e=>e.d===date);
 const tin=rows.filter(r=>r.kind==="IN").reduce((a,r)=>a+num(r.amount),0), tout=rows.filter(r=>r.kind==="OUT").reduce((a,r)=>a+num(r.amount),0);
-return {date, opening:base+net, open_from:o?o.date:(R.open_from||null), open_set:o?o.amount:null, rows, tot_in:tin, tot_out:tout, closing:base+net+tin-tout, openings:(R.openings||[]).slice(0,8)};
+return {date, opening:base+net, open_from:o?o.date:(R.open_from||null), open_set:o?o.amount:null, rows, bank, tot_in:tin, tot_out:tout, closing:base+net+tin-tout, openings:(R.openings||[]).slice(0,8)};
 }
 function wsCashbook(){
 const date=window._wsCBD||todayStr();
@@ -913,7 +913,21 @@ ${IN.map(r=>`<tr><td>${esc(r.t||"")}</td><td><b>${esc(r.who)}</b>${r.src==="reta
 <div class="tbl-wrap"><table><tr><th>Time</th><th>Head / Party</th><th>Detail</th><th>By</th><th>Ref</th><th class="r">Amount</th></tr>
 ${OUT.map(r=>`<tr><td>${esc(r.t||"")}</td><td><b>${esc(r.who)}</b>${r.src==="ws_pay"?' <span class="pill p-gray" style="font-size:.6rem">Payment</span>':''}</td><td class="muted">${esc(r.detail||"—")}</td><td>${esc(r.by)}</td><td class="muted">${esc(r.ref)}</td><td class="r"><b>${money(r.amount)}</b></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Koi cash expense nahi.</td></tr>'}
 </table></div>
-<div class="muted" style="font-size:.75rem;margin-top:.5rem">Branch se aaya cash = retail Expenses mein "Cash to Wsale Cashier" head (branch manager ke accept ke baad hi yahan judta hai). GPay / NEFT / Cheque cash book mein nahi aate.</div>`;
+${wsCashBankSection(C)}
+<div class="muted" style="font-size:.75rem;margin-top:.5rem">Branch se aaya cash = retail Expenses mein "Cash to Wsale Cashier" head (branch manager ke accept ke baad hi yahan judta hai). Bank / GPay / NEFT / Cheque entries neeche alag section mein — cash balance mein nahi gintee.</div>`;
+}
+/* v50.1: 🏦 Bank / GPay / NEFT / Cheque / Card — retail cash book jaisa alag section (cash balance se alag) */
+function wsCashBankSection(C){
+const B=C.bank||[], IN=B.filter(b=>b.kind==="IN"), OUT=B.filter(b=>b.kind==="OUT");
+const tin=IN.reduce((a,b)=>a+num(b.amount),0), tout=OUT.reduce((a,b)=>a+num(b.amount),0);
+const pill=sr=>`<span class="pill ${/gpay/i.test(sr)?'p-blue':/cheque/i.test(sr)?'p-warn':/card/i.test(sr)?'p-gray':'p-ok'}">${esc(sr)}</span>`;
+const row=b=>`<tr><td>${esc(b.t||"")}</td><td><b>${esc(b.who)}</b>${b.src==="ws_exp"?' <span class="pill p-gray" style="font-size:.6rem">Expense</span>':''}</td><td>${pill(b.source)}${b.check&&b.check!=="Approved"?'<div class="muted" style="font-size:.66rem">approval pending</div>':''}</td><td class="muted">${esc(b.detail||"—")}</td><td>${esc(b.by)}</td><td class="muted">${esc(b.ref)}</td><td class="r"><b>${money(b.amount)}</b></td></tr>`;
+return `<div class="section-h"><h3>🏦 Bank / GPay received</h3><div class="ln"></div><span class="pill p-ok">Total: ${money(tin)} · ${IN.length} entries</span></div>
+<div class="tbl-wrap"><table><tr><th>Time</th><th>Party</th><th>Source</th><th>Detail</th><th>By</th><th>Ref</th><th class="r">Amount</th></tr>
+${IN.map(row).join("")||'<tr><td colspan="7" class="empty">Is din koi Bank / GPay receipt nahi.</td></tr>'}</table></div>
+<div class="section-h"><h3>🏦 Bank / GPay paid</h3><div class="ln"></div><span class="pill p-bad">Total: ${money(tout)} · ${OUT.length} entries</span></div>
+<div class="tbl-wrap"><table><tr><th>Time</th><th>Party / Head</th><th>Source</th><th>Detail</th><th>By</th><th>Ref</th><th class="r">Amount</th></tr>
+${OUT.map(row).join("")||'<tr><td colspan="7" class="empty">Is din koi Bank / GPay payment nahi.</td></tr>'}</table></div>`;
 }
 function wsCashOpeningForm(){
 const C=window._wsCB||{};
@@ -936,7 +950,8 @@ const rows=C.rows||[], IN=rows.filter(r=>r.kind==="IN"), OUT=rows.filter(r=>r.ki
 const tbl=(list,h)=>`<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:10px"><tr><th style="text-align:left;border-bottom:1px solid #000">Time</th><th style="text-align:left;border-bottom:1px solid #000">${h}</th><th style="text-align:left;border-bottom:1px solid #000">Detail</th><th style="text-align:left;border-bottom:1px solid #000">By</th><th style="text-align:right;border-bottom:1px solid #000">Amount</th></tr>${list.map(r=>`<tr><td>${esc(r.t||"")}</td><td>${esc(r.who)}</td><td>${esc(r.detail||"")}</td><td>${esc(r.by)}</td><td style="text-align:right">${money(r.amount)}</td></tr>`).join("")||'<tr><td colspan="5">—</td></tr>'}</table>`;
 printHTML(`<div style="font-family:Arial;padding:10px"><h2 style="margin:0">BSC TILES — Wholesale Daily Cash Book</h2><div>${fmtDate(C.date)}</div>
 <table style="width:100%;font-size:12px;margin:8px 0;border:1px solid #000"><tr><td>Opening <b>${money(C.opening)}</b></td><td>Received <b>${money(C.tot_in)}</b></td><td>Paid <b>${money(C.tot_out)}</b></td><td>Closing <b>${money(C.closing)}</b></td></tr></table>
-<h3 style="margin:6px 0">Cash received</h3>${tbl(IN,"From")}<h3 style="margin:6px 0">Cash paid / expenses</h3>${tbl(OUT,"Head / Party")}</div>`, true);
+<h3 style="margin:6px 0">Cash received</h3>${tbl(IN,"From")}<h3 style="margin:6px 0">Cash paid / expenses</h3>${tbl(OUT,"Head / Party")}
+<h3 style="margin:6px 0">Bank / GPay received</h3>${tbl((C.bank||[]).filter(b=>b.kind==="IN").map(b=>({...b,who:b.who+" ("+b.source+")"})),"Party")}<h3 style="margin:6px 0">Bank / GPay paid</h3>${tbl((C.bank||[]).filter(b=>b.kind==="OUT").map(b=>({...b,who:b.who+" ("+b.source+")"})),"Party / Head")}</div>`, true);
 }
 
 /* ============================ LEDGER ============================ */
@@ -1033,5 +1048,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v4 — expense heads";
+window._WS_BUILD="WS v4.1 — cash book bank section";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
