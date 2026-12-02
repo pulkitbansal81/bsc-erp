@@ -1022,6 +1022,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsExp": return await wsExpSave((args?.[0] || {}) as Record<string, unknown>, ur.name);
       case "wsExpCancel": return await wsRowCancel("ws_expenses", "eno", S(args?.[0]), ur.name);
       case "wsCashbook": return await wsRpc("ws_cashbook", { p_date: S(args?.[0]) || new Date().toISOString().slice(0, 10) }); // v49
+      case "wsCashbookRange": return await wsRpc("ws_cashbook_range", { p_from: S(args?.[0]), p_to: S(args?.[1]) });
       case "wsCashOpening": { await requireOwner(ctx); return await wsRpc("ws_cash_set_opening", { p_date: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name }); }
       case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsItemLedger": return await wsRpc("ws_item_ledger", { p_item: S(args?.[0]) });

@@ -16,8 +16,8 @@ window.WS = await gsRun("wsBootstrap",[]);
 busy(false); render();
 }catch(e){ busy(false); toast("Wholesale load fail: "+e.message); }
 }
-async function wsReload(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; await wsLoad(true); }
-function wsLoadForce(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; busy(true,"Latest data laa rahe hain…"); gsRun("wsBootstrap",[]).then(d=>{ window.WS=d; busy(false); toast("Refreshed ✓"); render(); }).catch(e=>{ busy(false); toast("Refresh fail: "+e.message); }); }
+async function wsReload(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; await wsLoad(true); }
+function wsLoadForce(){ window.WS=null; window._wsLedgerFor=""; window._wsCB=null; window._wsCBR=null; busy(true,"Latest data laa rahe hain…"); gsRun("wsBootstrap",[]).then(d=>{ window.WS=d; busy(false); toast("Refreshed ✓"); render(); }).catch(e=>{ busy(false); toast("Refresh fail: "+e.message); }); }
 
 /* ---------- lookups ---------- */
 function wsCats(){ return (WS&&WS.cats)||[]; }
@@ -804,27 +804,42 @@ async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,
  * + Cash receipts (Payments: Cash, IN)   + Branch se aaya cash (retail Expenses head "…Wsale…", accept hone ke baad)
  * − Cash payments (Payments: Cash, OUT)  − Wholesale expenses (Cash)
  * Opening = Admin ka set opening + uske baad ka net. Sab server par (ws_cashbook) — 300-row cap ka issue nahi. */
-window._wsCB=null;
-async function wsCashbookLoad(date){
-window._wsCBD=date; window._wsCB=null; render();
-try{ const r=await gsRun("wsCashbook",[date]); if(window._wsCBD===date){ window._wsCB=r; render(); } }
-catch(e){ window._wsCB={err:e.message}; render(); }
+window._wsCB=null; window._wsCBR=null; // _wsCBR = poore month ka data (ek call), din badalna instant
+async function wsCashbookLoad(date, force){
+window._wsCBD=date;
+const R=window._wsCBR;
+if(!force && R && !R.err && date>=R.from && date<=R.to){ window._wsCB=wsCashbookCalc(date); render(); return; }
+window._wsCB=null; window._wsCBR=null; render();
+const from=date.slice(0,8)+"01", ld=new Date(Number(date.slice(0,4)), Number(date.slice(5,7)), 0).getDate(), to2=date.slice(0,8)+String(ld).padStart(2,"0"); // poora month
+try{ const r=await gsRun("wsCashbookRange",[from,to2]); window._wsCBR=r; if(window._wsCBD===date){ window._wsCB=wsCashbookCalc(date); render(); } }
+catch(e){ window._wsCB={date,err:e.message}; render(); }
+}
+function wsCashbookCalc(date){ // month data se us din ka cash book
+const R=window._wsCBR; const E=R.entries||[];
+const ops=(R.openings||[]).filter(o=>o.date<=date).sort((a,b)=>a.date<b.date?1:-1); const o=ops[0];
+let base, start;
+if(o && o.date>=R.from){ base=num(o.amount); start=o.date; } else { base=num(R.opening_at_from); start=R.from; }
+let net=0; E.forEach(e=>{ if(e.d>=start && e.d<date) net+= e.kind==="IN"? num(e.amount) : -num(e.amount); });
+const rows=E.filter(e=>e.d===date);
+const tin=rows.filter(r=>r.kind==="IN").reduce((a,r)=>a+num(r.amount),0), tout=rows.filter(r=>r.kind==="OUT").reduce((a,r)=>a+num(r.amount),0);
+return {date, opening:base+net, open_from:o?o.date:(R.open_from||null), open_set:o?o.amount:null, rows, tot_in:tin, tot_out:tout, closing:base+net+tin-tout, openings:(R.openings||[]).slice(0,8)};
 }
 function wsCashbook(){
 const date=window._wsCBD||todayStr();
 if(!window._wsCB || window._wsCB.date!==date){ if(!window._wsCB || !window._wsCB.err) wsCashbookLoad(date); return `<div class="card empty">Cash book load…</div>`; }
+if(window._wsCB.err && window._wsCB.date!==date) wsCashbookLoad(date);
 const C=window._wsCB;
-if(C.err) return `<div class="card empty">Cash book load nahi hui: ${esc(C.err)} <button class="btn small" onclick="wsCashbookLoad('${date}')">Retry</button></div>`;
+if(C.err) return `<div class="card empty">Cash book load nahi hui: ${esc(C.err)} <button class="btn small" onclick="wsCashbookLoad('${date}',true)">Retry</button></div>`;
 const rows=C.rows||[], IN=rows.filter(r=>r.kind==="IN"), OUT=rows.filter(r=>r.kind==="OUT");
 return `<div class="toolbar" style="flex-wrap:wrap">
 <button class="btn small ghost" onclick="wsCashbookLoad(wsDayShift('${date}',-1))">◀</button>
 <label style="margin:0">Date</label><input type="date" value="${date}" onchange="wsCashbookLoad(this.value)" style="max-width:170px">
 <button class="btn small ghost" onclick="wsCashbookLoad(wsDayShift('${date}',1))">▶</button>
 <button class="btn small ghost" onclick="wsCashbookLoad(todayStr())">Aaj</button>
-<button class="btn small ghost" onclick="wsCashbookLoad('${date}')">🔄</button>
+<button class="btn small ghost" onclick="wsCashbookLoad('${date}',true)">🔄</button>
 ${isAdmin()?`<button class="btn dark small" onclick="wsCashOpeningForm()">⚙ Opening balance</button>`:""}
 <button class="btn small" onclick="wsCashbookPrint()">🖨 Print</button></div>
-${C.open_from?"":'<div class="muted" style="font-size:.78rem;margin-bottom:.4rem">⚠ Opening balance set nahi hai — Admin "⚙ Opening balance" se shuru ka cash-in-hand set kare.</div>'}
+${C.open_from?"":'<div class="card" style="border-left:4px solid var(--warn);margin-bottom:.6rem;font-size:.82rem">⚠ <b>Opening balance set nahi hai</b> — isliye purani entries nahi jodi gayi (opening 0 se). Admin "⚙ Opening balance" se us din ka wholesale cash-in-hand set kare, wahin se cash book chalega.</div>'}
 <div class="grid g4">
 <div class="card stat"><div class="v">${money(C.opening)}</div><div class="l">Opening balance${C.open_from?' <span class="muted" style="font-size:.65rem">(set '+fmtDate(C.open_from)+')</span>':''}</div></div>
 <div class="card stat ok"><div class="v">${money(C.tot_in)}</div><div class="l">Cash received</div></div>
@@ -853,7 +868,7 @@ ${(C.openings||[]).length?`<div class="section-h"><h3>Set ki hui openings</h3><d
 async function wsCashOpeningSave(){
 const d=$("wco-date").value, a=num($("wco-amt").value); if(!d) return toast("Date chuno.");
 busy(true,"Saving…");
-try{ await gsRun("wsCashOpening",[d,a]); busy(false); closeModal(); toast("Opening set ✓ "+fmtDate(d)+" · "+money(a)); wsCashbookLoad(window._wsCBD||todayStr()); }
+try{ await gsRun("wsCashOpening",[d,a]); busy(false); closeModal(); toast("Opening set ✓ "+fmtDate(d)+" · "+money(a)); wsCashbookLoad(window._wsCBD||todayStr(), true); }
 catch(e){ busy(false); toast(e.message); }
 }
 function wsCashbookPrint(){
@@ -959,5 +974,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v3 — cash book";
+window._WS_BUILD="WS v3.1 — cash book month cache";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
