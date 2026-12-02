@@ -768,33 +768,92 @@ await wsReload();
 }catch(e){ busy(false); toast(e.message); }
 saveDone("wspb");
 }
-function wsExpCatHint(){ const s=$("wse-cat"); if(!s) return; const o=s.options[s.selectedIndex]||{}; const c2=$("wse-cat2"); if(c2) c2.style.display= s.value==="__other"?"block":"none"; const d=$("wse-det"); if(d && s.value!=="__other") d.placeholder= o.getAttribute&&o.getAttribute("data-label")? o.getAttribute("data-label") : "Detail"; }
-async function wsExpCatsLoad(){ if(window._wsExpCats) return; try{ window._wsExpCats=await gsRun("wsExpCats",[]); }catch(e){ window._wsExpCats=[]; } render(); }
-function wsExpense(){ // v49: categories = retail Expense Categories (wahi heads jo retail manager ko dikhte hain)
-if(!window._wsExpCats){ wsExpCatsLoad(); return `<div class="card empty">Expense heads load…</div>`; }
+/* v50: Expense heads = retail categories, par "Cash to Wsale Cashier" hata ke aur "Repair & Maintenance" ki jagah Vehicle Repair / Other Repairs.
+ * Vehicle Repair → gadi dropdown + kya kaam hua (mandatory). Other Repairs → kya repair karaya (mandatory). Salary → kisko (dropdown + add). */
+function wsExpCatList(){
+const base=(window._wsExpCats||[]).filter(c=>!/wsale|repair|mainten/i.test(c.name));
+const out=[...base, {name:"Vehicle Repair",req:"Yes",label:"Kya kaam hua?"}, {name:"Other Repairs",req:"Yes",label:"Kya repair karaya?"}];
+return out.sort((a,b)=>a.name.localeCompare(b.name));
+}
+function wsExpCatHint(){
+const s=$("wse-cat"); if(!s) return; const cat=s.value; const c=wsExpCatList().find(x=>x.name===cat)||{};
+const c2=$("wse-cat2"); if(c2) c2.style.display= cat==="__other"?"block":"none";
+const L=window._wsLists||{vehicles:[],salary:[]};
+const veh=$("wse-veh-wrap"), sal=$("wse-sal-wrap");
+if(veh) veh.style.display= cat==="Vehicle Repair"?"block":"none";
+if(sal) sal.style.display= /salary/i.test(cat)?"block":"none";
+const d=$("wse-det"); if(d) d.placeholder= cat==="__other"? "Detail" : (c.req==="Yes"? (c.label||"Detail")+" *" : (c.label||"Detail"));
+const dl=$("wse-det-l"); if(dl) dl.innerHTML= cat==="Vehicle Repair"? 'Kya kaam hua? <span class="req">*</span>' : cat==="Other Repairs"? 'Kya repair karaya? <span class="req">*</span>' : /salary/i.test(cat)? 'Note (optional)' : (c.req==="Yes"? (c.label||"Detail")+' <span class="req">*</span>' : "Detail");
+}
+async function wsExpCatsLoad(){ if(window._wsExpCats && window._wsLists) return; try{ const [c,l]=await Promise.all([window._wsExpCats?Promise.resolve(window._wsExpCats):gsRun("wsExpCats",[]), window._wsLists?Promise.resolve(window._wsLists):gsRun("wsLists",[])]); window._wsExpCats=c; window._wsLists=l; }catch(e){ window._wsExpCats=window._wsExpCats||[]; window._wsLists=window._wsLists||{vehicles:[],salary:[]}; toast("Load: "+e.message); } render(); }
+async function wsListAdd(kind){
+const nm=prompt(kind==="SALARY"? "Naya naam (salary kisko):" : "Nayi gadi ka number:"); if(!nm||!nm.trim()) return;
+busy(true,"Adding…");
+try{ const r=await gsRun("wsListAdd",[kind, nm]); window._wsLists=await gsRun("wsLists",[]); busy(false); toast(r.name+" added ✓"); window._wsPickAfter={kind, name:r.name}; render(); }
+catch(e){ busy(false); toast(e.message); }
+}
+function wsExpense(){
+if(!window._wsExpCats || !window._wsLists){ wsExpCatsLoad(); return `<div class="card empty">Expense heads load…</div>`; }
 const list=((WS&&WS.expenses)||[]);
+const L=window._wsLists||{vehicles:[],salary:[]};
+const cat=window._wseCat||"";
+const pa=window._wsPickAfter; window._wsPickAfter=null;
+const selV= pa&&pa.kind==="VEHICLE"? pa.name : "", selS= pa&&pa.kind==="SALARY"? pa.name : "";
 return `<div class="card"><div class="section-h"><h3>＋ Wholesale Expense</h3><div class="ln"></div></div>
 <div class="form-grid">
 <div><label>Amount ₹ <span class="req">*</span></label><input type="number" id="wse-amt"></div>
-<div><label>Category/Head <span class="req">*</span></label><select id="wse-cat" onchange="wsExpCatHint()">${(window._wsExpCats||[]).map(c=>`<option value="${esc(c.name)}" data-req="${esc(c.req||'')}" data-label="${esc(c.label||'')}">${esc(c.name)}</option>`).join("")}<option value="__other">Other…</option></select><input id="wse-cat2" placeholder="Head likho" style="display:none;margin-top:.3rem"></div>
-<div><label>Detail</label><input id="wse-det"></div>
+<div><label>Category/Head <span class="req">*</span></label><select id="wse-cat" onchange="window._wseCat=this.value;wsExpCatHint()"><option value="">— chuno —</option>${wsExpCatList().map(c=>`<option value="${esc(c.name)}" ${cat===c.name?'selected':''}>${esc(c.name)}</option>`).join("")}<option value="__other" ${cat==='__other'?'selected':''}>Other…</option></select><input id="wse-cat2" placeholder="Head likho" style="display:${cat==='__other'?'block':'none'};margin-top:.3rem"></div>
+<div id="wse-veh-wrap" style="display:${cat==='Vehicle Repair'?'block':'none'}"><label>Kaunsi gadi? <span class="req">*</span></label><select id="wse-veh">${L.vehicles.map(v=>`<option ${selV===v?'selected':''}>${esc(v)}</option>`).join("")}</select><a href="javascript:void 0" style="font-size:.75rem" onclick="wsListAdd('VEHICLE')">＋ nayi gadi add</a></div>
+<div id="wse-sal-wrap" style="display:${/salary/i.test(cat)?'block':'none'}"><label>Salary kisko? <span class="req">*</span></label><select id="wse-sal">${L.salary.map(v=>`<option ${selS===v?'selected':''}>${esc(v)}</option>`).join("")}</select><a href="javascript:void 0" style="font-size:.75rem" onclick="wsListAdd('SALARY')">＋ naya naam add</a></div>
+<div><label id="wse-det-l">Detail</label><input id="wse-det"></div>
 <div><label>Date</label><input type="date" id="wse-date" value="${todayStr()}"></div>
 <div><label>Source</label><select id="wse-src"><option>Cash</option><option>NEFT BSC</option><option>GPay</option></select></div>
 </div>
 <div style="margin-top:.8rem"><button class="btn" onclick="wsSaveExp()">Save Expense</button></div></div>
+${wsExpMonthSection()}
 <div class="section-h"><h3>Recent (${list.length})</h3><div class="ln"></div></div>
 ${list.length? `<div class="tbl-wrap"><table><tr><th>No</th><th>Date</th><th>Category</th><th>Detail</th><th class="r">Amount</th><th>Source</th><th></th></tr>
-${list.slice(0,60).map(e=>`<tr class="${e.status==='Cancelled'?'muted':''}"><td>${esc(e.eno)}</td><td>${fmtDate(e.edate)}</td><td>${esc(e.category)}</td><td>${esc(e.detail)}</td><td class="r"><b>${money(e.amount)}</b></td><td>${esc(e.source)}</td>
+${list.slice(0,60).map(e=>`<tr class="${e.status==='Cancelled'?'muted':''}"><td>${esc(e.eno)}</td><td>${fmtDate(e.edate)}</td><td>${esc(e.category)}</td><td>${esc(e.detail)}${e.notes?'<div class="muted" style="font-size:.72rem">'+esc(e.notes)+'</div>':''}</td><td class="r"><b>${money(e.amount)}</b></td><td>${esc(e.source)}</td>
 <td>${e.status==='Active'?`<button class="btn small danger ghost" onclick="wsCancelExp('${e.eno}')">✖</button>`:'Cancelled'}</td></tr>`).join("")}</table></div>`:`<div class="card empty">Koi expense nahi.</div>`}`;
+}
+/* Month summary: Salary (kisko kitni) / Vehicle Repair (kis gadi par kitna) */
+window._wsExpSum=null;
+async function wsExpSumLoad(ym, cat){
+window._wsExpSumKey=ym+"|"+cat; window._wsExpSum=null; render();
+const from=ym+"-01", ld=new Date(Number(ym.slice(0,4)), Number(ym.slice(5,7)), 0).getDate(), to=ym+"-"+String(ld).padStart(2,"0");
+try{ const r=await gsRun("wsExpSummary",[from,to,cat]); if(window._wsExpSumKey===ym+"|"+cat){ window._wsExpSum=r; render(); } }catch(e){ window._wsExpSum={err:e.message}; render(); }
+}
+function wsExpMonthSection(){
+const ym=window._wsExpYM||todayStr().slice(0,7), cat=window._wsExpSumCat||"Salary";
+const key=ym+"|"+cat;
+if(window._wsExpSumKey!==key){ wsExpSumLoad(ym,cat); }
+const S=window._wsExpSum;
+const CATS=["Salary","Vehicle Repair","Other Repairs"];
+return `<div class="card" style="margin-top:.8rem"><div class="section-h"><h3>📊 Mahine ka hisaab</h3><div class="ln"></div></div>
+<div class="toolbar" style="flex-wrap:wrap"><input type="month" value="${ym}" onchange="window._wsExpYM=this.value;render()" style="max-width:170px">
+${CATS.map(c=>`<button class="btn small ${cat===c?'':'ghost'}" onclick="window._wsExpSumCat='${c}';render()">${c}</button>`).join("")}</div>
+${!S? '<div class="muted">Load…</div>' : S.err? '<div class="muted">'+esc(S.err)+'</div>' : `
+<div class="tbl-wrap"><table><tr><th>${cat==="Salary"?"Kisko":cat==="Vehicle Repair"?"Gadi":"Kya"}</th><th class="r">Entries</th><th class="r">Total</th></tr>
+${(S.by_detail||[]).map(x=>`<tr><td><b>${esc(x.detail||"—")}</b></td><td class="r">${x.n}</td><td class="r"><b>${money(x.total)}</b></td></tr>`).join("")||'<tr><td colspan="3" class="muted">Is mahine koi entry nahi.</td></tr>'}
+${(S.by_detail||[]).length?`<tr style="border-top:2px solid var(--brand)"><td><b>TOTAL</b></td><td></td><td class="r"><b>${money(S.total)}</b></td></tr>`:""}</table></div>
+${(S.entries||[]).length?`<details style="margin-top:.4rem"><summary class="muted" style="cursor:pointer">Entries (${S.entries.length})</summary><div class="tbl-wrap"><table><tr><th>Date</th><th>No</th><th>${cat==="Salary"?"Kisko":cat==="Vehicle Repair"?"Gadi":"Kya"}</th><th>Note</th><th>By</th><th class="r">Amount</th></tr>
+${S.entries.map(e=>`<tr><td>${fmtDate(e.edate)}</td><td>${esc(e.eno)}</td><td>${esc(e.detail)}</td><td class="muted">${esc(e.notes||"")}</td><td>${esc(e.by||"")}</td><td class="r">${money(e.amount)}</td></tr>`).join("")}</table></div></details>`:""}`}</div>`;
 }
 async function wsSaveExp(){
 if(!saveOnce("wse")) return;
-busy(true,"Saving…");
 const catSel=$("wse-cat").value, cat= catSel==="__other"? String($("wse-cat2").value||"").trim() : catSel;
-const o=$("wse-cat").options[$("wse-cat").selectedIndex]||{}; const needDet= o.getAttribute && o.getAttribute("data-req")==="Yes";
-if(!cat){ busy(false); saveDone("wse"); return toast("Category/Head chuno."); }
-if(needDet && !String($("wse-det").value||"").trim()){ busy(false); saveDone("wse"); return toast("Is head ke liye detail zaroori hai."); }
-try{ const r=await gsRun("wsExp",[{amount:num($("wse-amt").value), category:cat, detail:$("wse-det").value, edate:$("wse-date").value, source:$("wse-src").value}]); busy(false); toast(r.eno+" ✓"); wsReload(); }
+const c=wsExpCatList().find(x=>x.name===cat)||{};
+const det=String($("wse-det").value||"").trim();
+let detail=det, notes="";
+const fail=m=>{ saveDone("wse"); toast(m); };
+if(!cat) return fail("Category/Head chuno.");
+if(cat==="Vehicle Repair"){ const v=$("wse-veh").value; if(!v) return fail("Gadi chuno."); if(!det) return fail("Kya kaam hua — likhna zaroori hai."); detail=v; notes=det; }
+else if(cat==="Other Repairs"){ if(!det) return fail("Kya repair karaya — likhna zaroori hai."); }
+else if(/salary/i.test(cat)){ const p=$("wse-sal").value; if(!p) return fail("Salary kisko — chuno."); detail=p; notes=det; }
+else if(c.req==="Yes" && !det) return fail("Is head ke liye detail zaroori hai.");
+if(!(num($("wse-amt").value)>0)) return fail("Amount likho.");
+busy(true,"Saving…");
+try{ const r=await gsRun("wsExp",[{amount:num($("wse-amt").value), category:cat, detail, notes, edate:$("wse-date").value, source:$("wse-src").value}]); busy(false); toast(r.eno+" ✓"); window._wsExpSumKey=null; window._wseCat=""; wsReload(); }
 catch(e){ busy(false); toast(e.message); }
 saveDone("wse");
 }
@@ -974,5 +1033,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v3.1 — cash book month cache";
+window._WS_BUILD="WS v4 — expense heads";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
