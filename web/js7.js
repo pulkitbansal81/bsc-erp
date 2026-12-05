@@ -17,43 +17,38 @@ function trCounts(){ const L=(window._TR||[]).filter(t=>t.status==="Open"); retu
 /* ---------- FMS-1 step 4: fill weight supplier-wise → ORDER READY LIST ---------- */
 window._RL=null;
 async function rlLoad(force){ if(window._RL && !force) return; try{ window._RL=await gsRun("wsReadyList",[]); }catch(e){ window._RL=window._RL||[]; toast("Ready list: "+e.message); } render(); }
-function poReadySuppliers(){ // step 4 pending: ready/half-ready POs jinka weight abhi nahi bhara (trip mein nahi)
-const M={};
-(window._PO||[]).filter(p=>p.status==="Open" && !p.trip_no && poStep(p,4).status==="Pending").forEach(p=>{ (M[p.party_code]=M[p.party_code]||{code:p.party_code,name:p.party_name,pos:[]}).pos.push(p); });
-return Object.values(M).sort((a,b)=>a.name.localeCompare(b.name));
+function poReadyPending(){ // step 4 pending: ready/half-ready POs jinka weight abhi nahi bhara (trip mein nahi)
+return (window._PO||[]).filter(p=>p.status==="Open" && !p.trip_no && poStep(p,4).status==="Pending").sort((a,b)=>a.party_name.localeCompare(b.party_name)||(a.pono<b.pono?-1:1));
 }
-function poWeightForm(code){ // ek supplier ka weight (FMS-1 step 4)
-const S=poReadySuppliers(); const s=code? S.find(x=>x.code===code) : null;
-if(!S.length) return toast("Koi PO weight ke liye pending nahi.");
-if(!s){ // supplier chuno
-openModal("4️⃣ Fill weight supplier-wise", `<div class="muted" style="font-size:.78rem">Kis factory ka maal ready hai — chuno, phir weight likho.</div>
-${S.map(x=>`<div class="rowline" style="cursor:pointer" onclick="poWeightForm('${x.code}')"><span><b>${esc(x.name)}</b> <span class="muted">${x.pos.map(p=>esc(p.pono)+" ("+p.ready_status+")").join(", ")}</span></span><b>→</b></div>`).join("")}`);
+function poReadySuppliers(){ const M={}; poReadyPending().forEach(p=>{ (M[p.party_code]=M[p.party_code]||{code:p.party_code,name:p.party_name,pos:[]}).pos.push(p); }); return Object.values(M); }
+function poWeightForm(pono){ // ek PO ka weight (FMS-1 step 4) — har PO ka alag weight, list mein supplier-wise total
+const L=poReadyPending(); const p=pono? (window._PO||[]).find(x=>x.pono===pono) : null;
+if(!p){
+if(!L.length) return toast("Koi PO weight ke liye pending nahi.");
+openModal("4️⃣ Fill weight — kaunsa PO?", `<div class="muted" style="font-size:.78rem">Har PO ka apna weight — same factory ke PO ready list mein jud ke total dikhenge.</div>
+${L.map(x=>`<div class="rowline" style="cursor:pointer" onclick="poWeightForm('${x.pono}')"><span><b>${esc(x.pono)}</b> · ${esc(x.party_name)} <span class="muted">· ${x.ready_status} · ${(x.items||[]).map(i=>esc(i.item_name)+" ×"+num(i.qty)).join(", ")}</span></span><b>→</b></div>`).join("")}`);
 return; }
-openModal("4️⃣ "+s.name+" — ready maal ka weight", `
-<div class="muted" style="font-size:.78rem">POs: ${s.pos.map(p=>`<b>${esc(p.pono)}</b> (${p.ready_status}${p.ready_status==="Half Ready"?": "+(p.items||[]).filter(i=>i.ready).map(i=>esc(i.item_name)).join(", "):""})`).join(" · ")}</div>
-<label style="margin-top:.5rem">Factory mein kitna maal ready hai (ton) <span class="req">*</span></label><input type="number" step="0.01" min="0" id="po-w-wt" style="font-size:1.2rem;font-weight:700">
-<div class="muted" style="font-size:.74rem;margin-top:.3rem">OK par ye factory <b>Order Ready List</b> mein aa jayegi (Ready to Delivery → step 0) aur in POs ka step 4 Done.</div>
-<div style="margin-top:.8rem"><button class="btn" onclick="poWeightSave('${s.code}')">✅ OK — ready list mein daalo</button> <button class="btn ghost" onclick="poWeightForm()">← Back</button></div>`);
+openModal("4️⃣ "+p.pono+" · "+p.party_name+" — ready maal ka weight", `
+<div class="muted" style="font-size:.78rem">${p.ready_status}${p.ready_status==="Half Ready"?" — ready items: "+(p.items||[]).filter(i=>i.ready).map(i=>esc(i.item_name)).join(", "):""}<br>${(p.items||[]).map(i=>esc(i.item_name)+" ×"+num(i.qty)+" "+esc(i.unit||"Box")).join(" · ")}</div>
+<label style="margin-top:.5rem">Is PO ka ready maal (ton) <span class="req">*</span></label><input type="number" step="0.01" min="0" id="po-w-wt" value="${p.ready_weight!=null?p.ready_weight:''}" style="font-size:1.2rem;font-weight:700">
+<div class="muted" style="font-size:.74rem;margin-top:.3rem">OK par ye PO <b>Order Ready List</b> mein (factory-wise total) aa jayega; step 4 Done.</div>
+<div style="margin-top:.8rem"><button class="btn" onclick="poWeightSave('${p.pono}')">✅ OK</button> ${poStep(p,4).status==="Pending"?`<button class="btn ghost" onclick="poWeightForm()">← Back</button>`:`<button class="btn ghost" onclick="closeModal()">✖</button>`}</div>`);
 setTimeout(()=>{ const e=$("po-w-wt"); if(e) e.focus(); },50);
 }
-async function poWeightSave(code){
+async function poWeightSave(pono){
 const w=num($("po-w-wt").value); if(!(w>0)) return toast("Weight (ton) likho.");
 busy(true,"Saving…");
-try{ const r=await gsRun("wsPoWeight",[code, w]); busy(false); closeModal(); toast("Ready list mein add ✓ — "+w+" ton"+(r&&r.tno?" · Ready-to-Delivery "+r.tno+" shuru (step 1: price try)":"")); window._PO=null; window._RL=null; window._TR=null; await poLoad(true); await rlLoad(true); await trLoad(true); }
+try{ const r=await gsRun("wsPoWeight",[pono, w]); busy(false); closeModal(); toast(pono+" — "+w+" ton ✓"+(r&&r.tno?" · Ready-to-Delivery "+r.tno+" shuru (step 1: price try)":"")); window._PO=null; window._RL=null; window._TR=null; await poLoad(true); await rlLoad(true); await trLoad(true); }
 catch(e){ busy(false); toast(e.message); }
 }
-function poWeightOf(p){ // PO card par weight: ready list se (trip se pehle) ya trip ke supplier se
-if(p.trip_no){ const t=(window._TR||[]).find(x=>x.tno===p.trip_no); const s=t&&(t.suppliers||[]).find(x=>x.party_code===p.party_code); return s? num(s.weight) : null; }
-if(poStep(p,4).status!=="Done") return null;
-const x=(window._RL||[]).find(y=>y.party_code===p.party_code); return x? num(x.weight) : null;
-}
+function poWeightOf(p){ return p.ready_weight!=null? num(p.ready_weight) : null; }
 window.poWeightOf=poWeightOf;
 /* Order ready list view (FMS-2 step 0) — "Anmol – 30 Ton" · click → POs */
 function rlView(){
 if(!window._RL){ rlLoad(); return `<div class="card empty">Order ready list load…</div>`; }
 const L=window._RL||[]; const tot=L.reduce((a,x)=>a+num(x.weight),0);
 return `<div class="card" style="margin-top:.5rem"><div class="section-h"><h3>📝 Step 0 — Order Ready List</h3><div class="ln"></div><span class="pill p-gray">${L.length} factories · ${q2(tot)} T</span> <button class="btn small ghost" onclick="rlLoad(true)">🔄</button></div>
-${L.length? L.map(x=>`<div class="rowline" style="cursor:pointer;font-size:1rem" onclick="rlShowPos('${x.party_code}')"><span><b>${esc(x.party_name)}</b> <span class="muted" style="font-size:.75rem">· ${(x.pos||[]).length} PO · ${x.updated_by?esc(x.updated_by)+" · ":""}${x.updated_at?poFmtTs(x.updated_at):""}</span></span><b style="font-size:1.1rem">${num(x.weight)} Ton</b></div>`).join("")
+${L.length? L.map(x=>`<div class="rowline" style="cursor:pointer;font-size:1rem" onclick="rlShowPos('${x.party_code}')"><span><b>${esc(x.party_name)}</b> <span class="muted" style="font-size:.75rem">· ${(x.pos||[]).map(po=>esc(po)+" "+num((x.po_weights||{})[po]||0)+"T").join(" + ")} · ${x.updated_by?esc(x.updated_by)+" · ":""}${x.updated_at?poFmtTs(x.updated_at):""}</span></span><b style="font-size:1.1rem">${num(x.weight)} Ton</b></div>`).join("")
 : '<div class="muted">List khaali — FMS-1 step 4 mein weight bharo.</div>'}
 ${L.length?`<div style="margin-top:.6rem"><button class="btn" onclick="trCreate()">🚚 Naya trip shuru (step 1 → price try)</button></div>`:""}</div>`;
 }
@@ -61,11 +56,10 @@ function rlShowPos(code){
 const x=(window._RL||[]).find(y=>y.party_code===code); if(!x) return;
 const pos=(window._PO||[]).filter(p=>(x.pos||[]).includes(p.pono));
 openModal(x.party_name+" — "+num(x.weight)+" Ton ready", `
-${pos.length? pos.map(p=>`<div class="card" style="margin-top:.4rem;padding:.6rem .8rem"><b>${esc(p.pono)}</b> · ${fmtDate(p.podate)} · ${poReadyPill(p)}
+${pos.length? pos.map(p=>`<div class="card" style="margin-top:.4rem;padding:.6rem .8rem"><div style="display:flex;justify-content:space-between;align-items:center"><span><b>${esc(p.pono)}</b> · ${fmtDate(p.podate)} · ${poReadyPill(p)}</span><span><b style="font-size:1.05rem">⚖ ${num(p.ready_weight||0)} T</b> <button class="btn small ghost" onclick="poWeightForm('${p.pono}')">✎</button></span></div>
 <table style="width:100%;margin-top:.3rem"><tr><th>Item</th><th class="r">Qty</th><th>Ready</th></tr>${(p.items||[]).map(i=>`<tr><td>${esc(i.item_name)}</td><td class="r"><b>${num(i.qty)}</b> ${esc(i.unit||"Box")}</td><td>${i.ready?'✓':''}</td></tr>`).join("")}</table></div>`).join("") : `<div class="muted">POs: ${(x.pos||[]).map(esc).join(", ")}</div>`}
-<div style="margin-top:.6rem"><button class="btn small ghost" onclick="poWeightEdit('${code}',${num(x.weight)})">✎ Weight badlo</button> <button class="btn small ghost" onclick="closeModal()">Close</button></div>`);
+<div style="margin-top:.6rem;text-align:right"><b>Total ${num(x.weight)} T</b> &nbsp; <button class="btn small ghost" onclick="closeModal()">Close</button></div>`);
 }
-function poWeightEdit(code, w){ const x=(window._RL||[]).find(y=>y.party_code===code)||{}; openModal("✎ "+(x.party_name||code)+" — weight", `<label>Weight (ton)</label><input type="number" step="0.01" id="po-w-wt" value="${w}"><div style="margin-top:.8rem"><button class="btn" onclick="poWeightSave('${code}')">Save</button></div>`); }
 async function trCreate(){
 if(!confirm("Naya lorry trip shuru karein? (Step 1: price try 2 working hrs mein)")) return;
 busy(true,"…"); try{ const r=await gsRun("wsTripCreate",[{comments:""}]); busy(false); toast(r.tno+" shuru ✓"); window._TR=null; await trLoad(true); }catch(e){ busy(false); toast(e.message); }
@@ -138,7 +132,7 @@ const inc=[...document.querySelectorAll(".tr-f-inc:checked")].map(x=>({party_cod
 const others=(window._trOthers||[]).filter(o=>String(o.name||"").trim()).map(o=>({name:o.name.trim(), weight:num(o.weight), crossing:!!o.crossing}));
 if(!inc.length && !others.length) return toast("Kam se kam ek factory chuno.");
 const r=await trAct("wsTripBook",[tno,{vehicle_no:veh, driver_no:$("tr-drv").value||"", rate:num($("tr-rate").value)||null, comments:$("tr-cm").value||"", factories:inc, others}],"Lorry booked ✓ — POs In transit. Ab dispatch slips lo.");
-if(r){ window._RL=null; rlLoad(true); }
+if(r){ window._RL=null; rlLoad(true); window._PO=null; poLoad(true); }
 }
 /* step 3: dispatch slips → PO sync (edit items) */
 function trSlipsView(tno){
