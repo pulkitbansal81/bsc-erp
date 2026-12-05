@@ -30,6 +30,7 @@ return { step1:L.filter(p=>poStep(p,1).status!=="Done").length, step1late:L.filt
 }
 function wsPO(){
 if(!window._PO){ poLoad(); return `<div class="card empty">Purchase orders load…</div>`; }
+if(window.rlLoad && !window._RL) rlLoad();
 const t=window._poTab, c=poCounts();
 const all=window._PO||[]; const open=all.filter(p=>p.status==="Open");
 let list= t==="step1"? open.filter(p=>poStep(p,1).status!=="Done")
@@ -56,7 +57,7 @@ const stepRow=(s,label)=>`<tr class="${s.status==='Done'?'':s.status==='Skipped'
 return `<div class="card" style="margin-top:.6rem;${!issued&&poOverdue(s1.planned_at)?'border-left:4px solid var(--bad)':p.ready_status==='Ready'?'border-left:4px solid var(--ok)':''}">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4rem;align-items:center">
 <div><b style="font-size:1.1rem">${esc(p.pono)}</b> · <b>${esc(p.party_name)}</b> <span class="muted">· ${fmtDate(p.podate)} · by ${esc(p.created_by||"")}</span></div>
-<div>${p.status==="Cancelled"?'<span class="pill p-bad">CANCELLED</span>':p.status==="Closed"?'<span class="pill p-ok">CLOSED</span>':issued?poReadyPill(p):'<span class="pill p-blue">Step 1 — Issue PO</span>'}${!p.trip_no&&poStep(p,4).status==="Done"?' <span class="pill p-ok" style="font-size:.62rem">📝 ready list</span>':''}${p.trip_no?` <span class="pill p-blue">🚚 ${esc(p.trip_no)}${p.stage?' · '+esc(p.stage):''}</span>`:""}${p.lead_days!=null?` <span class="pill p-gray">Lead ${p.lead_days} din</span>`:""}${p.next_followup&&p.ready_status!=="Ready"?` <span class="pill ${String(p.next_followup)<=todayStr()?'p-warn':'p-gray'}">📞 ${fmtDate(p.next_followup)}</span>`:""}</div></div>
+<div>${p.status==="Cancelled"?'<span class="pill p-bad">CANCELLED</span>':p.status==="Closed"?'<span class="pill p-ok">CLOSED</span>':issued?poReadyPill(p):'<span class="pill p-blue">Step 1 — Issue PO</span>'}${!p.trip_no&&poStep(p,4).status==="Done"?' <span class="pill p-ok" style="font-size:.62rem">📝 ready list</span>':''}${(()=>{ const w=window.poWeightOf?poWeightOf(p):null; return w!=null?` <span class="pill p-blue" title="Factory mein ready maal (supplier-wise)">⚖ ${num(w)} T</span>`:""; })()}${p.trip_no?` <span class="pill p-blue">🚚 ${esc(p.trip_no)}${p.stage?' · '+esc(p.stage):''}</span>`:""}${p.lead_days!=null?` <span class="pill p-gray">Lead ${p.lead_days} din</span>`:""}${p.next_followup&&p.ready_status!=="Ready"?` <span class="pill ${String(p.next_followup)<=todayStr()?'p-warn':'p-gray'}">📞 ${fmtDate(p.next_followup)}</span>`:""}</div></div>
 <div class="tbl-wrap" style="margin-top:.4rem"><table><tr><th>Item</th><th class="r">Qty</th><th>Ready</th></tr>
 ${(p.items||[]).map(i=>`<tr><td>${esc(i.item_name)}</td><td class="r"><b>${num(i.qty)}</b> ${esc(i.unit||"Box")}</td><td>${i.ready?'<span class="pill p-ok" style="font-size:.62rem">✓ ready</span>':''}</td></tr>`).join("")}</table></div>
 ${p.self_notes?`<div style="font-size:.8rem;margin-top:.3rem">🔒 <b>Self notes:</b> ${esc(p.self_notes)}</div>`:""}${p.supplier_notes?`<div style="font-size:.8rem">📤 <b>Supplier notes:</b> ${esc(p.supplier_notes)}</div>`:""}

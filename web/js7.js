@@ -39,9 +39,15 @@ setTimeout(()=>{ const e=$("po-w-wt"); if(e) e.focus(); },50);
 async function poWeightSave(code){
 const w=num($("po-w-wt").value); if(!(w>0)) return toast("Weight (ton) likho.");
 busy(true,"Saving…");
-try{ await gsRun("wsPoWeight",[code, w]); busy(false); closeModal(); toast("Ready list mein add ✓ — "+w+" ton"); window._PO=null; window._RL=null; await poLoad(true); await rlLoad(true); }
+try{ const r=await gsRun("wsPoWeight",[code, w]); busy(false); closeModal(); toast("Ready list mein add ✓ — "+w+" ton"+(r&&r.tno?" · Ready-to-Delivery "+r.tno+" shuru (step 1: price try)":"")); window._PO=null; window._RL=null; window._TR=null; await poLoad(true); await rlLoad(true); await trLoad(true); }
 catch(e){ busy(false); toast(e.message); }
 }
+function poWeightOf(p){ // PO card par weight: ready list se (trip se pehle) ya trip ke supplier se
+if(p.trip_no){ const t=(window._TR||[]).find(x=>x.tno===p.trip_no); const s=t&&(t.suppliers||[]).find(x=>x.party_code===p.party_code); return s? num(s.weight) : null; }
+if(poStep(p,4).status!=="Done") return null;
+const x=(window._RL||[]).find(y=>y.party_code===p.party_code); return x? num(x.weight) : null;
+}
+window.poWeightOf=poWeightOf;
 /* Order ready list view (FMS-2 step 0) — "Anmol – 30 Ton" · click → POs */
 function rlView(){
 if(!window._RL){ rlLoad(); return `<div class="card empty">Order ready list load…</div>`; }
