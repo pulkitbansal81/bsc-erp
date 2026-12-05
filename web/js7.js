@@ -141,8 +141,45 @@ openModal("3 · Dispatch slips — PO se compare karo — "+tno, `
 <div class="muted" style="font-size:.78rem">Factory ki dispatch slip ke hisaab se PO ke items/qty theek karo (✎ Edit). Sab match ho jaye to "Slips synced — Done" → DSPO final.</div>
 ${(t.pos||[]).map(p=>`<div class="card" style="margin-top:.5rem;padding:.6rem .8rem"><div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(p.pono)} · ${esc(p.party_name)}</b><button class="btn small ghost" onclick="trPoEdit('${tno}','${p.pono}')">✎ Edit items</button></div>
 <table style="width:100%;margin-top:.3rem"><tr><th>Item</th><th class="r">Qty</th></tr>${(p.items||[]).map(i=>`<tr><td>${esc(i.item_name)}</td><td class="r"><b>${num(i.qty)}</b> ${esc(i.unit||"Box")}</td></tr>`).join("")}</table></div>`).join("")}
+${(t.suppliers||[]).filter(s=>!s.party_code).map(s=>`<div class="card" style="margin-top:.5rem;padding:.6rem .8rem;border-color:#F0C36D"><div style="display:flex;justify-content:space-between;align-items:center"><b>🏭 ${esc(s.party_name)} <span class="muted" style="font-size:.75rem">(other · ${num(s.weight)}T · bina PO)</span></b><button class="btn small ${(s.items||[]).length?'ghost':''}" onclick="trOtherEdit('${tno}',${s.id})">✎ ${(s.items||[]).length?'Edit':'Material likho'}</button></div>
+${(s.items||[]).length?`<table style="width:100%;margin-top:.3rem"><tr><th>Item</th><th class="r">Qty</th></tr>${s.items.map(i=>`<tr><td>${esc(i.item_name)}</td><td class="r"><b>${num(i.qty)}</b> ${esc(i.unit||"Box")}</td></tr>`).join("")}</table>`:'<div class="muted" style="font-size:.76rem;margin-top:.3rem">Kya aur kitna material aaya — dispatch slip se likho (DSPO mein aayega).</div>'}</div>`).join("")}
 <div style="margin-top:.6rem"><label>Note</label><input id="tr-s-note" placeholder="optional"></div>
-<div style="margin-top:.8rem"><button class="btn" onclick="trAct('wsTripSlips',['${tno}',document.getElementById('tr-s-note').value||''],'Step 3 done ✓ — DSPO final. Ab Print DSPO.')">✅ Slips synced — Done</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+<div style="margin-top:.8rem"><button class="btn" onclick="trSlipsDone('${tno}')">✅ Slips synced — Done</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+}
+function trSlipsDone(tno){ const t=trOf(tno); const miss=(t.suppliers||[]).filter(s=>!s.party_code && !(s.items||[]).length); if(miss.length && !confirm("Other factory ("+miss.map(s=>s.party_name).join(", ")+") ka material nahi likha — DSPO mein khaali aayega. Phir bhi Done?")) return; trAct('wsTripSlips',[tno,($("tr-s-note")||{}).value||''],'Step 3 done ✓ — DSPO final. Ab Print DSPO.'); }
+/* other factory material — item master se ya free text */
+function trOtherEdit(tno, supId){
+const t=trOf(tno); const s=(t.suppliers||[]).find(x=>x.id===supId); if(!s) return;
+window._trOI=(s.items||[]).map(i=>({item_code:i.item_code||"", item_name:i.item_name, qty:num(i.qty), unit:i.unit||"Box"}));
+if(!window._trOI.length) window._trOI.push({item_code:"",item_name:"",qty:"",unit:"Box"});
+openModal("🏭 "+s.party_name+" — material (dispatch slip se)", `
+<div class="muted" style="font-size:.78rem">Item list se chuno ya naam type karo (list mein na ho to waise hi rahega) · qty · Box/Pcs.</div>
+<div class="muted" style="font-size:.72rem;font-weight:700;margin-top:.4rem">ITEM · QTY · PER</div><div id="tr-oi-rows"></div>
+<button class="btn small ghost" onclick="window._trOI.push({item_code:'',item_name:'',qty:'',unit:'Box'});trOIRender()">＋ Item</button>
+<div style="margin-top:.8rem"><button class="btn" onclick="trOtherSave('${tno}',${supId})">Save</button> <button class="btn ghost" onclick="trSlipsView('${tno}')">← Back</button></div>`);
+trOIRender();
+}
+function trOIRender(){
+const el=$("tr-oi-rows"); if(!el) return;
+el.innerHTML=window._trOI.map((r,i)=>`<div class="item-row" style="grid-template-columns:minmax(200px,2fr) 100px 80px 30px;margin-top:.35rem">
+<div class="ws-ta"><input id="troi-in-${i}" autocomplete="off" placeholder="Item naam…" value="${esc(r.item_name)}" style="font-size:.95rem;padding:.5rem;width:100%;box-sizing:border-box;${r.item_code?'background:#F3FBF6':''}" oninput="trOISuggest(${i},this)" onblur="setTimeout(()=>wsSugHide('troi-sug-${i}'),200)"><div class="ws-sug" id="troi-sug-${i}"></div></div>
+<input type="number" placeholder="Qty" style="font-size:1rem;padding:.5rem;font-weight:700" value="${r.qty}" oninput="window._trOI[${i}].qty=this.value">
+<select style="font-size:.95rem;padding:.5rem .3rem" onchange="window._trOI[${i}].unit=this.value">${["Box","Pcs"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
+<button class="btn small ghost" onclick="window._trOI.splice(${i},1);trOIRender()">✖</button></div>`).join("");
+}
+function trOISuggest(i, el){
+const q=String(el.value||"").trim().toLowerCase(); window._trOI[i].item_name=el.value; window._trOI[i].item_code="";
+const box=$("troi-sug-"+i); if(!box) return; if(q.length<1){ box.style.display="none"; return; }
+const words=q.split(/\s+/).filter(Boolean);
+const hits=wsItems().filter(x=>{ const n=(x.name+" "+x.code).toLowerCase(); return words.every(w=>n.includes(w)); }).slice(0,10);
+box.innerHTML=hits.map(x=>`<div class="ws-sug-item" onmousedown="window._trOI[${i}].item_code='${x.code}';window._trOI[${i}].item_name=${JSON.stringify(x.name).replace(/"/g,'&quot;')};wsSugHide('troi-sug-${i}');trOIRender()"><b>${esc(x.name)}</b> <span class="muted">${esc(x.code)}</span></div>`).join("")+`<div class="ws-sug-item muted" onmousedown="wsSugHide('troi-sug-${i}')">“${esc(el.value)}” waise hi rakho (free text)</div>`;
+box.style.display="block";
+}
+async function trOtherSave(tno, supId){
+const items=(window._trOI||[]).filter(r=>String(r.item_name||"").trim() && num(r.qty)>0).map(r=>({item_code:r.item_code||"", item_name:r.item_name.trim(), qty:num(r.qty), unit:r.unit||"Box"}));
+busy(true,"Saving…");
+try{ await gsRun("wsTripOtherItems",[tno, supId, items]); busy(false); toast("Material saved ✓"); await trLoad(true); trSlipsView(tno); }
+catch(e){ busy(false); toast(e.message); }
 }
 function trPoEdit(tno, pono){
 const t=trOf(tno); const p=(t.pos||[]).find(x=>x.pono===pono); if(!p) return;
@@ -171,7 +208,7 @@ if(!sno || trStep(t,4).status==="Pending"){ busy(true,"DSPO…"); try{ const r=a
 const t2=trOf(tno)||t;
 const line=(w)=>`<span style="display:inline-block;border-bottom:1px solid #000;min-width:${w}px">&nbsp;</span>`;
 const fac=(t2.suppliers||[]).filter(s=>s.included!==false);
-const tbl=(pos)=>{ let sr=0; const rows=pos.flatMap(p=>(p.items||[]).map(i=>`<tr><td style="text-align:center">${++sr}</td><td>${esc(i.item_name)} <span style="font-size:8px;color:#555">(${esc(p.pono)})</span></td><td style="text-align:center">${num(i.qty)} ${esc(i.unit||"Box")}</td><td></td><td></td><td></td></tr>`)); while(sr<12){ rows.push(`<tr><td style="text-align:center">${++sr}</td><td></td><td></td><td></td><td></td><td></td></tr>`); } return rows.join(""); };
+const tbl=(pos)=>{ let sr=0; const rows=pos.flatMap(p=>(p.items||[]).map(i=>`<tr><td style="text-align:center">${++sr}</td><td>${esc(i.item_name)} ${p.pono!=="slip"?`<span style="font-size:8px;color:#555">(${esc(p.pono)})</span>`:""}</td><td style="text-align:center">${num(i.qty)} ${esc(i.unit||"Box")}</td><td></td><td></td><td></td></tr>`)); while(sr<12){ rows.push(`<tr><td style="text-align:center">${++sr}</td><td></td><td></td><td></td><td></td><td></td></tr>`); } return rows.join(""); };
 const html=`<div style="font-family:Arial, 'Noto Sans Devanagari', sans-serif;font-size:11px;padding:6px 10px;color:#000">
 <style>@page{size:A4 portrait;margin:10mm} table.d{width:100%;border-collapse:collapse} table.d th,table.d td{border:1px solid #000;padding:4px 5px;font-size:11px;height:18px} table.d th{background:#eee}</style>
 <div style="text-align:center;font-size:16px;font-weight:700;margin-bottom:6px">Purchase Order Receive Slip <span style="font-size:10px;font-weight:400">(DSPO — ${esc(t2.tno)})</span></div>
@@ -180,8 +217,8 @@ const html=`<div style="font-family:Arial, 'Noto Sans Devanagari', sans-serif;fo
 <div style="display:flex;justify-content:space-between;margin-top:5px"><div>गाड़ी आने की तिथि: ${line(130)}</div><div>Rate: <b>${t2.rate!=null?money(t2.rate):""}</b> ${t2.rate==null?line(70):""}</div><div>Weight (Actual) ${line(140)}</div></div>
 <div style="margin-top:5px">Remarks: ${esc(t2.comments||"")} ${line(300)}</div>
 <div style="margin-top:8px;font-weight:700">Item Details</div>
-${fac.map(s=>`<table class="d" style="margin-top:4px"><tr><td colspan="6" style="background:#f4f4f4"><b>फैक्ट्री: ${esc(s.party_name)}</b> · weight ${num(s.weight)}T${s.crossing?' · <b>CROSSING</b>':''} · PO: ${(t2.pos||[]).filter(p=>p.party_code===s.party_code).map(p=>esc(p.pono)).join(", ")}</td></tr>
-<tr><th style="width:36px">Sr. No.</th><th>आइटम का नाम</th><th style="width:80px">आर्डर मात्रा</th><th style="width:90px">आर्डर कितना मिला</th><th style="width:90px">देने वाला माल</th><th style="width:110px">Remarks</th></tr>${tbl((t2.pos||[]).filter(p=>p.party_code===s.party_code))}</table>`).join("")}
+${fac.map(s=>`<table class="d" style="margin-top:4px"><tr><td colspan="6" style="background:#f4f4f4"><b>फैक्ट्री: ${esc(s.party_name)}</b> · weight ${num(s.weight)}T${s.crossing?' · <b>CROSSING</b>':''} · ${s.party_code?'PO: '+(t2.pos||[]).filter(p=>p.party_code===s.party_code).map(p=>esc(p.pono)).join(", "):'(bina PO — dispatch slip se)'}</td></tr>
+<tr><th style="width:36px">Sr. No.</th><th>आइटम का नाम</th><th style="width:80px">आर्डर मात्रा</th><th style="width:90px">आर्डर कितना मिला</th><th style="width:90px">देने वाला माल</th><th style="width:110px">Remarks</th></tr>${s.party_code? tbl((t2.pos||[]).filter(p=>p.party_code===s.party_code)) : tbl([{pono:"slip", items:s.items||[]}])}</table>`).join("")}
 <div style="margin-top:8px">सैंपल मिला ? अगर मिला तो QTY लिखो ${line(220)}</div>
 <div style="margin-top:5px">स्टेशनरी मिला ? अगर मिला तो QTY लिखो ${line(210)}</div>
 <div style="margin-top:5px">बेल्ट मिला ? अगर मिला तो QTY लिखो ${line(225)}</div>
