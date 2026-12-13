@@ -93,14 +93,14 @@ function wsMasters(){ // v49: sirf headings, click karke khulta hai
 const O=window._wsMO=window._wsMO||{};
 const sec=(key,title,btn,body)=>`<div class="card" style="margin-top:.6rem;padding:0;overflow:hidden"><div style="display:flex;align-items:center;gap:.5rem;padding:.7rem .9rem;cursor:pointer;user-select:none;${O[key]?'border-bottom:1px solid var(--line)':''}" onclick="window._wsMO['${key}']=!window._wsMO['${key}'];render()"><span style="font-size:.8rem">${O[key]?'▼':'▶'}</span><h3 style="margin:0;flex:1">${title}</h3>${btn?`<span onclick="event.stopPropagation()">${btn}</span>`:''}</div>${O[key]?`<div style="padding:.6rem .9rem">${body}</div>`:''}</div>`;
 return `${sec('cats','📁 Categories ('+wsCats().length+')','<button class="btn small" onclick="wsEditCat()">＋ Add</button>',`
-${wsCats().map(c=>`<div class="rowline"><span>${esc(c.code)}</span><b>${esc(c.name)} <a href="javascript:void 0" onclick="wsEditCat('${c.code}')">✎</a></b></div>`).join("")||'<div class="muted">Pehli category banao — har item kisi category ke under hi aayega.</div>'}`)}
+${wsCats().map(c=>`<div class="rowline"><span>${esc(c.code)} <span class="muted" style="font-size:.7rem">· ${wsItems().filter(i=>i.category_code===c.code).length} items</span></span><b>${esc(c.name)} <a href="javascript:void 0" onclick="wsEditCat('${c.code}')">✎</a> ${isAdmin()?`<a href="javascript:void 0" style="color:var(--bad)" title="Delete (sirf khaali category)" onclick="wsDelCat('${c.code}')">✖</a>`:""}</b></div>`).join("")||'<div class="muted">Pehli category banao — har item kisi category ke under hi aayega.</div>'}`)}
 ${sec('whs','🏬 Warehouses ('+wsWhs().length+')','<button class="btn small" onclick="wsEditWh()">＋ Add</button>',`${wsWhs().map(w=>`<div class="rowline"><span>${esc(w.code)}</span><b>${esc(w.name)} <a href="javascript:void 0" onclick="wsEditWh('${w.code}')">✎</a></b></div>`).join("")||'<div class="muted">Kam se kam ek warehouse banao.</div>'}`)}
 ${(()=>{ const spl=wsItems().filter(i=>i.special && (i.purchase_price==null || i.purchase_price==="")); return spl.length? sec('spl','⭐ Spl items — purchase price pending ('+spl.length+')','',`<div class="muted" style="font-size:.78rem">Retail estimate se "Add Spl Item" ke through bane items — purchase price aur sahi category bharo.</div>
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Added by</th><th></th></tr>
 ${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td><button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button></td></tr>`).join("")}</table></div>`) : ""; })()}
-${sec('items','📦 Item Master ('+wsItems().length+')','<button class="btn small" onclick="wsEditItem()">＋ Add Item</button>',`<input placeholder="Search item…" value="${esc(window._wsItQ||'')}" oninput="window._wsItQ=this.value;window._refocusId=this.id" id="ws-itq" onchange="render()" style="max-width:300px">
+${sec('items','📦 Item Master ('+wsItems().length+')','<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> <button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>',`<input placeholder="Search item…" value="${esc(window._wsItQ||'')}" oninput="window._wsItQ=this.value;window._refocusId=this.id" id="ws-itq" onchange="render()" style="max-width:300px">
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th class="r">SP1</th><th class="r">SP2</th><th class="r">Purchase ₹</th><th></th></tr>
-${wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())).slice(0,100).map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td><td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td><td><button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button></td></tr>`).join("")}
+${wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())).slice(0,100).map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td><td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td><td style="white-space:nowrap"><button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>${isAdmin()?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`)}
 ${sec('parties','👥 Party Master ('+wsParties().length+')','<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>',`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
 ${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')">✎</button></td></tr>`).join("")}
@@ -117,6 +117,49 @@ const c=code? wsWhs().find(x=>x.code===code):{};
 openModal(code?"Edit Warehouse":"Naya Warehouse", `
 <div><label>Warehouse name <span class="req">*</span></label><input id="wsm-name" value="${esc(c.name||'')}"></div>
 <div style="margin-top:.8rem"><button class="btn" onclick="wsSaveMaster('wh','${code||''}',{name:$('wsm-name').value})">Save</button></div>`);
+}
+/* v55: delete (sirf unused) + Excel se prices */
+async function wsDelItem(code){ const i=wsItemByCode(code)||{}; if(!confirm('"'+(i.name||code)+'" delete karna hai?\n(Agar kahin use hua hai — voucher/PO/estimate — to delete nahi hoga.)')) return;
+busy(true,"…"); try{ await gsRun("wsItemDelete",[code]); busy(false); toast("Item deleted ✓"); wsReload(); }catch(e){ busy(false); alert(e.message); } }
+async function wsDelCat(code){ const c=wsCats().find(x=>x.code===code)||{}; if(!confirm('Category "'+(c.name||code)+'" delete karni hai?')) return;
+busy(true,"…"); try{ await gsRun("wsCatDelete",[code]); busy(false); toast("Category deleted ✓"); wsReload(); }catch(e){ busy(false); alert(e.message); } }
+async function wsPriceXlsDownload(){
+busy(true,"Excel…"); try{ await loadSheetJS(); }catch(e){ busy(false); return toast(e.message); }
+const rows=[["Code","Item","Category","Purchase Price","Sale Price P1","Sale Price P2"]].concat(wsItems().sort((a,b)=>wsCatName(a.category_code).localeCompare(wsCatName(b.category_code))||a.name.localeCompare(b.name)).map(i=>[i.code,i.name,wsCatName(i.category_code),i.purchase_price==null?"":num(i.purchase_price),i.sp1==null?"":num(i.sp1),i.sp2==null?"":num(i.sp2)]));
+const wb=XLSX.utils.book_new(), ws=XLSX.utils.aoa_to_sheet(rows); ws["!cols"]=[{wch:12},{wch:40},{wch:28},{wch:14},{wch:14},{wch:14}]; XLSX.utils.book_append_sheet(wb,ws,"Prices");
+XLSX.writeFile(wb,"wholesale-prices-"+todayStr()+".xlsx"); busy(false); toast("Excel download ho gaya — prices bhar ke wapas upload karo (Code column mat badalna)");
+}
+function wsPriceXlsUpload(){
+openModal("⬆ Prices Excel se", `<div class="muted" style="font-size:.8rem">"⬇ Price Excel" wali file mein <b>Purchase Price / Sale Price P1 / Sale Price P2</b> bharo aur yahan upload karo. Khaali cell = us item ka wo price nahi badlega. <b>Code</b> column se item match hota hai.</div>
+<input type="file" id="wsp-file" accept=".xlsx,.xls,.csv" style="margin-top:.6rem" onchange="wsPriceXlsParse(this)">
+<div id="wsp-prev" style="margin-top:.6rem"></div>`);
+}
+async function wsPriceXlsParse(inp){
+const f=inp.files&&inp.files[0]; if(!f) return;
+busy(true,"Padh raha hoon…"); try{ await loadSheetJS(); }catch(e){ busy(false); return toast(e.message); }
+const rd=new FileReader();
+rd.onload=e=>{ try{
+const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"}); const sh=wb.Sheets[wb.SheetNames[0]]; const aoa=XLSX.utils.sheet_to_json(sh,{header:1,defval:""});
+const hdr=(aoa[0]||[]).map(x=>String(x).toLowerCase());
+const ci=hdr.findIndex(h=>/^code$|item ?code/.test(h)), pi=hdr.findIndex(h=>/purchase/.test(h)), p1=hdr.findIndex(h=>/p1|sale price 1|sp1/.test(h)), p2=hdr.findIndex(h=>/p2|sale price 2|sp2/.test(h));
+if(ci<0){ busy(false); return toast("Code column nahi mila — ⬇ Price Excel wali file use karo."); }
+const numOr=(v)=>{ const t=String(v==null?"":v).trim().replace(/,/g,""); return t===""? "" : (isNaN(Number(t))? "" : Number(t)); };
+const rows=[]; let skipped=0;
+for(const r of aoa.slice(1)){ const code=String(r[ci]||"").trim(); if(!code) continue; const o={code, purchase_price: pi>=0?numOr(r[pi]):"", sp1: p1>=0?numOr(r[p1]):"", sp2: p2>=0?numOr(r[p2]):""}; if(o.purchase_price===""&&o.sp1===""&&o.sp2===""){ skipped++; continue; } rows.push(o); }
+window._wspRows=rows;
+const known=rows.filter(r=>wsItemByCode(r.code)).length;
+$("wsp-prev").innerHTML=`<div class="card" style="padding:.6rem .8rem"><b>${rows.length}</b> items mein price milegi (${known} match, ${rows.length-known} unknown code), ${skipped} rows khaali (skip).
+<div class="tbl-wrap" style="max-height:220px;overflow:auto;margin-top:.4rem"><table><tr><th>Code</th><th>Item</th><th class="r">Purchase</th><th class="r">P1</th><th class="r">P2</th></tr>${rows.slice(0,40).map(r=>`<tr class="${wsItemByCode(r.code)?'':'muted'}"><td>${esc(r.code)}</td><td>${esc((wsItemByCode(r.code)||{}).name||"(unknown)")}</td><td class="r">${r.purchase_price===""?"—":money(r.purchase_price)}</td><td class="r">${r.sp1===""?"—":money(r.sp1)}</td><td class="r">${r.sp2===""?"—":money(r.sp2)}</td></tr>`).join("")}</table></div>
+<div style="margin-top:.6rem"><button class="btn" onclick="wsPriceXlsSave()">✅ ${known} items ke prices update karo</button></div></div>`;
+busy(false);
+}catch(err){ busy(false); toast("File padh nahi paya: "+err.message); } };
+rd.readAsArrayBuffer(f);
+}
+async function wsPriceXlsSave(){
+const rows=(window._wspRows||[]).filter(r=>wsItemByCode(r.code)); if(!rows.length) return toast("Kuch update karne ko nahi.");
+busy(true,"Prices update…");
+try{ const r=await gsRun("wsPricesSet",[rows]); busy(false); closeModal(); toast(r.updated+" items ke prices update ✓"); try{ alog("ws_prices_xlsx", r.updated+" items"); }catch(_e){} wsReload(); }
+catch(e){ busy(false); toast(e.message); }
 }
 function wsEditItem(code){
 const c=code? wsItemByCode(code):{};
@@ -1060,5 +1103,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v7.2 — SO customer value";
+window._WS_BUILD="WS v8 — item delete, price excel";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v10 — Supabase (other items)";
+const SERVER_BUILD = "srv sb-v11 — Supabase (item delete, bulk prices)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1026,6 +1026,9 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsCashOpening": { await requireOwner(ctx); return await wsRpc("ws_cash_set_opening", { p_date: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name }); }
       case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsLists": return await wsRpc("ws_lists", {}); // v50: vehicles / salary people
+      case "wsItemDelete": return await wsRpc("ws_item_delete", { p_code: S(args?.[0]), p_by: ur.name }); // v55
+      case "wsCatDelete": return await wsRpc("ws_category_delete", { p_code: S(args?.[0]), p_by: ur.name });
+      case "wsPricesSet": return await wsRpc("ws_items_prices_set", { p_rows: args?.[0] || [], p_by: ur.name });
       // v52: Purchase Orders (FMS step 0–3)
       case "wsPoList": return await wsRpc("ws_po_list", { p_limit: 300 });
       case "wsPoCreate": { const v = { ...((args?.[0] || {}) as Record<string, unknown>), created_by: ur.name }; const r = await wsRpc("ws_po_create", { p_v: v, p_items: args?.[1] || [] }); try { await accessLog(ctx.u, ur.name, ur.role, "ws_po_create", S((r as Record<string, unknown>)?.pono), 1, ctx.imp); } catch (_) { /* */ } return r; }
