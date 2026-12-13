@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v13 — Supabase (ws rights)";
+const SERVER_BUILD = "srv sb-v14 — Supabase (granular master rights)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -223,13 +223,14 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
 }
 // ---- v57: wholesale rights (per-user row, warna role defaults) ----
 const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","rights"];
-const WS_ALL_RIGHTS = ["cat","wh","item","party"];
+const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit"]; // v58.1: granular
+function wsHasRight(rights: string[], key: string): boolean { const [k] = key.split("."); return rights.includes(key) || rights.includes(k); } // purana "item" = sab
 function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   const r = S(role);
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
   if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights"), rights: WS_ALL_RIGHTS.slice() };
-  if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sorder","pending","stock"], rights: [] };
-  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item","cat"] };
+  if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sorder","pending","stock","masters"], rights: ["party.add"] };
+  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","cat.add","party.add"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sorder","pending","stock","ledger","cheques","payments"], rights: [] };
   return { tabs: [], rights: [] };
 }
@@ -264,10 +265,10 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
     need = vt === "PURCHASE" ? "purchase" : vt === "SRETURN" ? "sreturn" : vt === "HOLD" ? "sorder" : vt === "OPENING" ? "masters" : "sale";
   }
   if (need && !perms.tabs.includes(need)) throw new Error("Is kaam ka right nahi hai (" + need + ") — Admin se lo");
-  if (fn === "wsMasterSave") { const k = S(args?.[0]); if (!perms.rights.includes(k)) throw new Error("Master (" + k + ") edit ka right nahi hai"); }
-  if (fn === "wsItemDelete" && !perms.rights.includes("item")) throw new Error("Item delete ka right nahi hai");
-  if (fn === "wsCatDelete" && !perms.rights.includes("cat")) throw new Error("Category delete ka right nahi hai");
-  if (fn === "wsPricesSet" && !perms.rights.includes("item")) throw new Error("Item price ka right nahi hai");
+  if (fn === "wsMasterSave") { const k = S(args?.[0]); const isEdit = !!S((args?.[1] as Record<string, unknown>)?.code); const need2 = k + (isEdit ? ".edit" : ".add"); if (!wsHasRight(perms.rights, need2)) throw new Error("Master right nahi hai: " + need2); }
+  if (fn === "wsItemDelete" && !wsHasRight(perms.rights, "item.del")) throw new Error("Item delete ka right nahi hai");
+  if (fn === "wsCatDelete" && !wsHasRight(perms.rights, "cat.del")) throw new Error("Category delete ka right nahi hai");
+  if (fn === "wsPricesSet" && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item price (edit) ka right nahi hai");
   return { ...ur, perms };
 }
 async function requireAdminOrPM(ctx: Ctx): Promise<string> {
