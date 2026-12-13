@@ -4777,7 +4777,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v59 — sales order copy msg";
+window._BUILD = "BUILD v60 — item unit (Box/Pcs/Bags)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

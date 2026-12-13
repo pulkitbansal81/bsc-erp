@@ -1516,7 +1516,7 @@ oninput="itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onblur="hideSugg
 <div class="isugg" id="isugg-${i}"></div>
 </div>
 <input type="number" placeholder="Qty" value="${esc(it.Qty)}" oninput="EST_ITEMS[${i}].Qty=this.value;calcEst()">
-<select title="Box / Pcs" style="padding:.3rem .2rem" onchange="EST_ITEMS[${i}].Unit=this.value">${["Box","Pcs"].map(u=>`<option ${(it.Unit||"Box")===u?"selected":""}>${u}</option>`).join("")}</select>
+<select title="Box / Pcs" style="padding:.3rem .2rem" onchange="EST_ITEMS[${i}].Unit=this.value">${["Box","Pcs","Bags"].map(u=>`<option ${(it.Unit||"Box")===u?"selected":""}>${u}</option>`).join("")}</select>
 <input type="number" placeholder="Price" value="${esc(it.Price)}" oninput="EST_ITEMS[${i}].Price=this.value;calcEst()">
 <input value="${money(num(it.Qty)*num(it.Price))}" readonly style="background:#F4F7FB">
 <button class="ov ${it.Src==='OV'?'on':''}" title="Outer vendor material (code: °)" onclick="EST_ITEMS[${i}].Src=EST_ITEMS[${i}].Src==='OV'?'':'OV';renderItemRows()">OV</button>
@@ -1575,7 +1575,7 @@ setTimeout(()=>{ const r=document.querySelectorAll("#es-items .item-row")[i]; co
 }
 function pickItem(i, j){
 const x = window._isugg[j]; if(!x) return;
-EST_ITEMS[i].ItemName = x.name; EST_ITEMS[i].WsCode = x.code; EST_ITEMS[i].Stk = false; EST_ITEMS[i].StkG = "";
+EST_ITEMS[i].ItemName = x.name; EST_ITEMS[i].WsCode = x.code; EST_ITEMS[i].Stk = false; EST_ITEMS[i].StkG = ""; if(x.unit) EST_ITEMS[i].Unit = x.unit; // v60
 renderItemRows();
 setTimeout(()=>{ const r=document.querySelectorAll("#es-items .item-row")[i]; const q=r&&r.querySelector('input[type=number]'); if(q) q.focus(); },30);
 }

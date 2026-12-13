@@ -164,7 +164,7 @@ const el=$("tr-oi-rows"); if(!el) return;
 el.innerHTML=window._trOI.map((r,i)=>`<div class="item-row" style="grid-template-columns:minmax(200px,2fr) 100px 80px 30px;margin-top:.35rem">
 <div class="ws-ta"><input id="troi-in-${i}" autocomplete="off" placeholder="Item naam…" value="${esc(r.item_name)}" style="font-size:.95rem;padding:.5rem;width:100%;box-sizing:border-box;${r.item_code?'background:#F3FBF6':''}" oninput="trOISuggest(${i},this)" onblur="setTimeout(()=>wsSugHide('troi-sug-${i}'),200)"><div class="ws-sug" id="troi-sug-${i}"></div></div>
 <input type="number" placeholder="Qty" style="font-size:1rem;padding:.5rem;font-weight:700" value="${r.qty}" oninput="window._trOI[${i}].qty=this.value">
-<select style="font-size:.95rem;padding:.5rem .3rem" onchange="window._trOI[${i}].unit=this.value">${["Box","Pcs"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
+<select style="font-size:.95rem;padding:.5rem .3rem" onchange="window._trOI[${i}].unit=this.value">${["Box","Pcs","Bags"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
 <button class="btn small ghost" onclick="window._trOI.splice(${i},1);trOIRender()">✖</button></div>`).join("");
 }
 function trOISuggest(i, el){

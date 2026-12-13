@@ -107,8 +107,8 @@ ${(()=>{ if(!isAdmin()) return ""; const spl=wsItems().filter(i=>i.special && (i
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Added by</th><th></th></tr>
 ${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap">${wsRight("item.edit")?`<button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
 ${sec('items','📦 Item Master ('+wsItems().length+')',(wsRight("item.add")?'<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> ':'')+(isAdmin()?'<button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>':''),`<input placeholder="Search item…" value="${esc(window._wsItQ||'')}" oninput="window._wsItQ=this.value;window._refocusId=this.id" id="ws-itq" onchange="render()" style="max-width:300px">
-<div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th class="r">SP1</th><th class="r">SP2</th>${isAdmin()?'<th class="r">Purchase ₹</th>':''}<th></th></tr>
-${wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())).slice(0,100).map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${isAdmin()?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${wsRight("item.edit")?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}
+<div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Unit</th><th class="r">SP1</th><th class="r">SP2</th>${isAdmin()?'<th class="r">Purchase ₹</th>':''}<th></th></tr>
+${wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())).slice(0,100).map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${isAdmin()?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${wsRight("item.edit")?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`)}
 ${sec('parties','👥 Party Master ('+wsParties().length+')',wsRight("party.add")?'<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>':'',`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
 ${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')" ${wsRight("party.edit")?"":'style="display:none"'}>✎</button></td></tr>`).join("")}
@@ -176,12 +176,13 @@ openModal(code?("Edit Item — "+code):"Naya Item", `
 <div class="full"><label>Item name <span class="req">*</span></label><input id="wsm-name" value="${esc(c.name||'')}"></div>
 <div><label>Category <span class="req">*</span></label><select id="wsm-cat">${wsCats().map(x=>`<option value="${x.code}" ${c.category_code===x.code?'selected':''}>${esc(x.name)}</option>`).join("")}</select></div>
 <div><label>Status</label><select id="wsm-st"><option ${c.status!=="Inactive"?'selected':''}>Active</option><option ${c.status==="Inactive"?'selected':''}>Inactive</option></select></div>
+<div><label>Unit</label><select id="wsm-unit">${["Box","Pcs","Bags"].map(u=>`<option ${(c.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select></div>
 <div><label>SP1 (price list 1)</label><input type="number" id="wsm-sp1" value="${c.sp1==null?'':c.sp1}"></div>
 <div><label>SP2 (price list 2)</label><input type="number" id="wsm-sp2" value="${c.sp2==null?'':c.sp2}"></div>
 ${isAdmin()?`<div><label>Purchase price</label><input type="number" id="wsm-pp" value="${c.purchase_price==null?'':c.purchase_price}"></div>`:""}
 </div>
 ${wsCats().length?'':'<div class="muted" style="color:var(--bad)">Pehle Masters mein category banao.</div>'}
-<div style="margin-top:.8rem"><button class="btn" onclick="wsSaveMaster('item','${code||''}',{name:$('wsm-name').value, category_code:$('wsm-cat').value, status:$('wsm-st').value, sp1:$('wsm-sp1').value===''?null:num($('wsm-sp1').value), sp2:$('wsm-sp2').value===''?null:num($('wsm-sp2').value), ...($('wsm-pp')?{purchase_price:$('wsm-pp').value===''?null:num($('wsm-pp').value)}:{})})">Save</button></div>`);
+<div style="margin-top:.8rem"><button class="btn" onclick="wsSaveMaster('item','${code||''}',{name:$('wsm-name').value, category_code:$('wsm-cat').value, status:$('wsm-st').value, unit:$('wsm-unit').value, sp1:$('wsm-sp1').value===''?null:num($('wsm-sp1').value), sp2:$('wsm-sp2').value===''?null:num($('wsm-sp2').value), ...($('wsm-pp')?{purchase_price:$('wsm-pp').value===''?null:num($('wsm-pp').value)}:{})})">Save</button></div>`);
 }
 function wsEditParty(code){
 const c=code? wsPartyByCode(code):{};
@@ -296,7 +297,7 @@ ${isP? `<input placeholder="Batch no." style="font-size:.95rem;padding:.5rem" va
 : `<select title="Batch${stock!=null?' · total '+q2(stock):''}" style="font-size:.9rem;padding:.5rem .3rem" onchange="window._wsRows[${i}].batch=this.value;wsCalc()">
 <option value="">— batch —</option>${bl.map(b=>{const val=b.batch===""?"__none":b.batch; return `<option value="${esc(val)}" ${r.batch===val?'selected':''}>${esc(b.batch||"(no batch)")} · ${q2(b.qty)}</option>`;}).join("")}${bl.some(b=>b.batch==="")?"":`<option value="__none" ${r.batch==="__none"?'selected':''}>(no batch)${bl.length?"":" · stock nahi"}</option>`}${T==="SRETURN"?`<option value="__new" ${r.batch==="__new"?'selected':''}>+ naya batch</option>`:""}</select>`}
 <input type="number" placeholder="Qty" style="font-size:1rem;padding:.5rem;font-weight:700" value="${r.qty}" oninput="window._wsRows[${i}].qty=this.value;wsCalc()">
-<select title="Box / Pcs" style="font-size:.95rem;padding:.5rem .3rem" onchange="window._wsRows[${i}].unit=this.value">${["Box","Pcs"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
+<select title="Box / Pcs" style="font-size:.95rem;padding:.5rem .3rem" onchange="window._wsRows[${i}].unit=this.value">${["Box","Pcs","Bags"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
 ${isP?'':`<input type="number" placeholder="Price" style="font-size:.95rem;padding:.5rem" value="${r.price}" oninput="window._wsRows[${i}].price=this.value;window._wsRows[${i}]._manual=true;wsCalc()">
 <div class="r" style="align-self:center;font-weight:700" id="wsv-amt${i}">${money(num(r.qty)*num(r.price))}</div>`}
 <button class="btn small ghost" onclick="window._wsRows.splice(${i},1);wsRenderRows()">✖</button>
@@ -327,7 +328,7 @@ window._wsRows[i].item_code = exact? exact.code : "";
 if(exact && !window._wsRows[i]._manual) wsRowPrice(i);
 }
 function wsItemChoose(i, code){
-window._wsRows[i].item_code=code; window._wsRows[i]._manual=false; window._wsRows[i].batch=""; window._wsRows[i]._txt="";
+window._wsRows[i].item_code=code; window._wsRows[i]._manual=false; window._wsRows[i].batch=""; window._wsRows[i]._txt=""; window._wsRows[i].unit=(wsItemByCode(code)||{}).unit||"Box"; // v60: item ka unit
 wsRowPrice(i); wsSugHide("wsitem-sug-"+i); wsRenderRows();
 }
 function wsPartySuggest(el){ // v49: Sale/Purchase/Return — customer ya supplier koi bhi party chun sakte ho
@@ -1163,5 +1164,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v11 — SO copy msg";
+window._WS_BUILD="WS v11.1 — item unit";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

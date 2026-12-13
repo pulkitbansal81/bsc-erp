@@ -106,7 +106,7 @@ const el=$("po-rows"); if(!el) return;
 el.innerHTML=window._poRows.map((r,i)=>`<div class="item-row" style="grid-template-columns:minmax(200px,2fr) 100px 80px 30px;margin-top:.35rem">
 <div class="ws-ta"><input id="poitem-in-${i}" autocomplete="off" placeholder="Item type karo…" value="${esc(r.item_code?(wsItemByCode(r.item_code)||{}).name||'':(r._txt||''))}" style="font-size:.95rem;padding:.5rem;width:100%;box-sizing:border-box" oninput="poItemSuggest(${i},this)" onblur="setTimeout(()=>wsSugHide('poitem-sug-${i}'),200)"><div class="ws-sug" id="poitem-sug-${i}"></div></div>
 <input type="number" placeholder="Qty" style="font-size:1rem;padding:.5rem;font-weight:700" value="${r.qty}" oninput="window._poRows[${i}].qty=this.value">
-<select style="font-size:.95rem;padding:.5rem .3rem" onchange="window._poRows[${i}].unit=this.value">${["Box","Pcs"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
+<select style="font-size:.95rem;padding:.5rem .3rem" onchange="window._poRows[${i}].unit=this.value">${["Box","Pcs","Bags"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
 <button class="btn small ghost" onclick="window._poRows.splice(${i},1);poRenderRows()">✖</button></div>`).join("");
 }
 function poItemSuggest(i, el){
@@ -119,7 +119,7 @@ box.innerHTML=hits.map(x=>`<div class="ws-sug-item" onmousedown="poItemChoose(${
 box.style.display="block";
 const exact=wsItems().find(x=>x.name.toLowerCase()===q); window._poRows[i].item_code= exact? exact.code : "";
 }
-function poItemChoose(i, code){ window._poRows[i].item_code=code; window._poRows[i]._txt=""; wsSugHide("poitem-sug-"+i); poRenderRows(); setTimeout(()=>{ const r=document.querySelectorAll("#po-rows .item-row")[i]; const q=r&&r.querySelector('input[type=number]'); if(q) q.focus(); },30); }
+function poItemChoose(i, code){ window._poRows[i].item_code=code; window._poRows[i]._txt=""; window._poRows[i].unit=(wsItemByCode(code)||{}).unit||"Box"; wsSugHide("poitem-sug-"+i); poRenderRows(); setTimeout(()=>{ const r=document.querySelectorAll("#po-rows .item-row")[i]; const q=r&&r.querySelector('input[type=number]'); if(q) q.focus(); },30); }
 async function poSave(){
 if(!saveOnce("po")) return;
 const party=$("po-party").value; if(!party){ saveDone("po"); return toast("Supplier chuno (list se)."); }
