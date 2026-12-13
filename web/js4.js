@@ -485,7 +485,7 @@ const open=wsVouchers("HOLD").filter(v=>v.status==="Open").sort((a,b)=>String(a.
 return `<div class="card"><div class="section-h"><h3>📝 Sales Orders (${open.length})</h3><div class="ln"></div><button class="btn" onclick="wsOpenVoucher('HOLD')">＋ New Sales Order</button></div>
 <div class="muted">Sales Order = order mila, maal roka — stock mein minus, par dealer ke ledger mein NAHI. Maal final ho to "→ Sale Challan" banao, tab ledger mein aayega aur Pending Dispatch mein chala jayega.</div></div>
 ${open.length? `<div class="tbl-wrap"><table><tr><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th>Comments</th><th class="r">Value</th><th></th></tr>
-${open.map(v=>`<tr><td><b>${esc(v.vno)}</b>${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.src_est)}<br>${esc(v.customer_name||"")}</div>`:""}</td><td>${fmtDate(v.vdate)}</td><td><b>${esc(v.party_name)}</b></td><td class="muted" style="font-size:.75rem;max-width:260px">${(v.items||[]).map(i=>esc(i.item_name)+" ×"+i.qty+(i.narration?" <i>("+esc(i.narration)+")</i>":"")).join(", ")}</td><td class="muted" style="font-size:.78rem;max-width:200px">${esc(v.notes||"")}</td><td class="r">${money(v.grand_total)}</td>
+${open.map(v=>`<tr><td><b>${esc(v.vno)}</b>${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.src_est)}<br>${esc(v.customer_name||"")}</div>`:""}</td><td>${fmtDate(v.vdate)}</td><td><b>${esc(v.party_name)}</b></td><td class="muted" style="font-size:.75rem;max-width:260px">${(v.items||[]).map(i=>esc(i.item_name)+" ×"+i.qty+(i.narration?" <i>("+esc(i.narration)+")</i>":"")).join(", ")}</td><td class="muted" style="font-size:.78rem;max-width:200px">${esc(v.notes||"")}${v.src_est&&v.delivery_address?`<div>📍 ${esc(v.delivery_address)}${v.delivery_phone?" · 📞 "+esc(v.delivery_phone):""}</div>`:""}</td><td class="r">${v.src_est?`<b>${money((v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0)-num(v.retail_discount))}</b><div class="muted" style="font-size:.68rem">customer rate${num(v.retail_discount)?" · disc "+money(v.retail_discount):""}</div>`:money(v.grand_total)}</td>
 <td style="white-space:nowrap"><button class="btn small" onclick="wsHoldToSale('${v.vno}')">→ Sale Challan</button>
 <button class="btn small dark" onclick="wsOpenVoucher('HOLD', wsVouchers('HOLD').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>
 <button class="btn small ghost" onclick="wsViewVoucher('${v.vno}')">View</button>
@@ -1060,5 +1060,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v7.1 — order ready list";
+window._WS_BUILD="WS v7.2 — SO customer value";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

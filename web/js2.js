@@ -346,7 +346,7 @@ busy(true,"Saving customer…");
 try{
 const _acObj={CustomerID:nextId("Customers","CustomerID","CU"),Name:n,Phone:p,Address:$("ac-addr").value.trim(),
 CreatedFromLead:"",Salesman:sm,CreatedBy:USER.Name,CreatedAt:nowStr(),OpeningBalance:num($("ac-ob").value)||0};
-await appendRow("Customers",_acObj); DB.Customers=DB.Customers||[]; DB.Customers.push(_acObj); // v35.3
+await appendRow("Customers",_acObj); // v35.3
 busy(false); toast("Customer saved ✓"); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
 }
@@ -680,10 +680,10 @@ let taskId="";
 if(escOn && c.Salesman){
 const bal=customerOutstanding(custId); const due=new Date(); due.setDate(due.getDate()+2); const dd=due.toISOString().slice(0,10);
 const trec={TaskID:nextId("DelegationTasks","TaskID","DG"),Title:"🔺 Payment escalation: "+c.Name+" — "+money(bal),Notes:"CRM ("+USER.Name+"): "+out+" · "+com+(amt?" · promised "+money(amt):"")+" · phone "+(c.Phone||""),AssignedTo:c.Salesman,AssignedBy:USER.Name,DueDate:dd,PhotoURL:"",VoiceURL:"",Status:"Pending",DoneAt:"",Comments:"",CreatedAt:nowStr()};
-await appendRow("DelegationTasks",trec); DB.DelegationTasks=DB.DelegationTasks||[]; DB.DelegationTasks.push(trec); taskId=trec.TaskID;
+await appendRow("DelegationTasks",trec); taskId=trec.TaskID;
 }
 const rec={PFID:nextId("PayFollowups","PFID","PF"),CustomerID:custId,CustomerName:c.Name,Date:todayStr(),Comment:com,NextFollowupDate:next,PromisedAmount:amt,DoneBy:USER.Name,Timestamp:nowStr(),Outcome:out,Mode:mode,Escalated:escOn?"Y":"",EscTaskID:taskId};
-await appendRow("PayFollowups",rec); DB.PayFollowups=DB.PayFollowups||[]; DB.PayFollowups.push(rec); window._pfIdx=null;
+await appendRow("PayFollowups",rec); window._pfIdx=null;
 busy(false); closeModal(); toast(escOn?"🔺 Escalated to "+c.Salesman+" + followup saved":"Payment followup saved ✓"); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
 finally{ saveDone("pf:"+custId); }
@@ -3523,7 +3523,7 @@ if(q<=0) return toast("Qty 0 se zyada daalo."); if(!r) return toast("Reason mand
 busy(true,"Saving adjustment…");
 try{
 const rec={OutID:nextId("StockOut","OutID","SO",5),Date:d,SIID:si.SIID,ItemName:si.Name,GodownID:si.GodownID,Qty:q,RefType:t,RefID:r,By:USER.Name,Timestamp:nowStr()};
-await appendRow("StockOut",rec); DB.StockOut=DB.StockOut||[]; DB.StockOut.push(rec);
+await appendRow("StockOut",rec);
 alog("stock_adjust", si.Name+" "+t+q+" · "+r);
 busy(false); closeModal(); toast((t==="Adjust+"?"➕ ":"➖ ")+q+" — "+si.Name+" · closing ab "+siClosing(si)); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
@@ -4550,7 +4550,7 @@ if(out==="Call later" && !nx) return toast("Call later ke liye next call date ch
 if(!saveOnce("fb:"+cid)) return; // v33.2: double-tap guard
 const rec={FBID:nextId("Feedbacks","FBID","FB"),Date:todayStr(),CustomerID:cid,CustomerName:c.Name,Phone:c.Phone||"",Salesman:c.Salesman||"",Branch:userBranch(c.Salesman||"")||"",Stars:st,Feedback:txt,Outcome:out,NextCallDate:nx,CalledBy:USER.Name,Timestamp:nowStr()};
 busy(true,"Saving feedback…");
-try{ await appendRow("Feedbacks",rec); DB.Feedbacks=DB.Feedbacks||[]; DB.Feedbacks.push(rec); busy(false); closeModal(); toast("⭐ Feedback saved — "+c.Name); render(); }
+try{ await appendRow("Feedbacks",rec); busy(false); closeModal(); toast("⭐ Feedback saved — "+c.Name); render(); }
 catch(e){ busy(false); toast("Failed: "+e.message); }
 finally{ saveDone("fb:"+cid); }
 }
@@ -4620,7 +4620,7 @@ if(!saveOnce("sub:"+absU)) return;
 busy(true,"Assigning…");
 try{
 const rec={SubID:nextId("Substitutes","SubID","SB"),AbsentUser:a.Username,AbsentName:a.Name,SubstituteUser:b.Username,SubstituteName:b.Name,From:from,To:to,Note:$("sb-note").value.trim(),CreatedBy:USER.Name,CreatedAt:nowStr(),Status:"Active"};
-await appendRow("Substitutes",rec); DB.Substitutes=DB.Substitutes||[]; DB.Substitutes.push(rec);
+await appendRow("Substitutes",rec);
 busy(false); toast("🔁 "+b.Name+" → "+a.Name+" ka substitute ("+fmtDate(from)+"–"+fmtDate(to)+")"); openSubstitute(absU);
 }catch(e){ busy(false); toast("Failed: "+e.message); } finally{ saveDone("sub:"+absU); }
 }
@@ -4734,7 +4734,7 @@ if(!saveOnce("qt:"+(id||cust))) return;
 busy(true,"Saving quotation…");
 try{
 if(id){ const q=(DB.Quotations||[]).find(x=>x.QuotID===id); await updateFields("Quotations", q, {...rec, LastEditedBy:USER.Name, LastEditedAt:nowStr()}); busy(false); closeModal(); toast("✏️ "+id+" updated"); }
-else { const full={QuotID:nextId("Quotations","QuotID","QT"),...rec,Status:"Draft",CreatedBy:USER.Name,CreatedAt:nowStr(),LastEditedBy:"",LastEditedAt:""}; await appendRow("Quotations",full); DB.Quotations=DB.Quotations||[]; DB.Quotations.push(full); busy(false); closeModal(); toast("📄 "+full.QuotID+" saved"); }
+else { const full={QuotID:nextId("Quotations","QuotID","QT"),...rec,Status:"Draft",CreatedBy:USER.Name,CreatedAt:nowStr(),LastEditedBy:"",LastEditedAt:""}; await appendRow("Quotations",full); busy(false); closeModal(); toast("📄 "+full.QuotID+" saved"); }
 render();
 }catch(e){ busy(false); toast("Failed: "+e.message); } finally{ saveDone("qt:"+(id||cust)); }
 }
@@ -4777,7 +4777,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v54 — estimate: godown items in suggestions";
+window._BUILD = "BUILD v54.2 — fixes (double entry, return CRM ask, est branch filter, SO value)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

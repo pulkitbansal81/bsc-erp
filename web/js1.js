@@ -172,7 +172,7 @@ if(res.id && obj[idCol]!==undefined && obj[idCol]!==res.id) obj[idCol]=res.id;
 } else {
 obj._row = res;
 }
-DB[tab].push(obj);
+(DB[tab]=DB[tab]||[]).push(obj); // v54.2: ek hi jagah push (callers dobara push na karein — double entry dikhti thi)
 if(tab==="EstimateItems") window._itIdx=null;
 if(tab==="PayFollowups") window._pfIdx=null;
 return obj;
@@ -1153,6 +1153,7 @@ return `
 <input id="q-est" placeholder="Search estimate / customer…" value="${esc(q)}" oninput="window._estQ=this.value;window._refocusId=this.id;render()">
 <input type="date" style="flex:0 1 auto;min-width:130px" value="${dFrom}" onchange="window._estFrom=this.value;render()" title="From date">
 <input type="date" style="flex:0 1 auto;min-width:130px" value="${dTo}" onchange="window._estTo=this.value;render()" title="To date">
+${isAdmin()?`<select style="width:auto;font-weight:700" onchange="admSyncBr(this.value);render()" title="Branch"><option value="all" ${(window._admBr||'all')==='all'?'selected':''}>🏢 All branches</option>${(DB.Branches||[]).map(b=>`<option ${window._admBr===b.Name?'selected':''}>${esc(b.Name)}</option>`).join("")}</select>`:""}
 <span class="pill p-gray">Cartage: ${money(tCart)} · Unloading: ${money(tUnl)}</span>
 ${(USER.Role!=="CRM" && !isSales())? `<button class="btn" onclick="openEstimateForm()">＋ New estimate</button>
 <button class="btn dark" onclick="openEstimateForm(null,'Return')">↩ Return estimate</button>`:""}
@@ -1685,7 +1686,7 @@ if(refAmt<=0) return toast("Enter the cash return amount.");
 }
 // v23: SIRF Civil Line branch ke Manager se — estimate submit par poochho "ye CRM ko show karna hai?"
 // Yes = normal (pehle jaisa); No = HideFromCRM="Yes" → CRM ke dispatch-status page par nahi dikhega.
-if(type!=="Return" && USER.Role==="Manager" && /civil/i.test(String(USER.Branch||"")) && window._esCrmShow===undefined){
+if(USER.Role==="Manager" && /civil/i.test(String(USER.Branch||"")) && window._esCrmShow===undefined){ // v54.2: Return par bhi poochho
 return esAskCrmShow();
 }
 const hideCrm = (window._esCrmShow===false) ? "Yes" : "";
@@ -1719,7 +1720,7 @@ let soMsg="";
 if(type!=="Return"){
 busy(true,"Wholesale Sales Order ban raha hai…");
 try{
-const so=await gsRun("estWsSo",[estId,{customer_name:cname,customer_phone:phone,retail_discount:num($("es-disc").value),notes:"Retail estimate "+estId+(notes?" · "+notes:""),delivery_address:daddr||"",delivery_phone:dphone||""},
+const so=await gsRun("estWsSo",[estId,{customer_name:cname,customer_phone:phone,retail_discount:num($("es-disc").value),notes:"Retail estimate "+estId+(notes?" · "+notes:""),delivery_address:daddr||addr||"",delivery_phone:dphone||phone||""},
 items.filter(x=>x.WsCode).map(x=>({item_code:x.WsCode,qty:num(x.Qty),unit:x.Unit||"Box",retail_price:num(x.Price)}))]);
 if(so&&so.vno) soMsg=" · SO "+so.vno;
 else if(so&&so.skipped==="no-branch") alert("⚠ Wholesale Sales Order NAHI bana: aapke user (\""+USER.Name+"\") ki Branch Users mein \"Civil Lines\" ya \"Hambran Road\" set nahi hai (ya aap Admin ho). Admin se Branch set karwao.");
@@ -1939,7 +1940,7 @@ const grand=itemsTotal+cart+unl-disc;
 // v48: pehle wholesale SO update (Sale Challan ban chuka ho to yahin ruk jata hai — retail mein kuch nahi badalta)
 if(e.Type!=="Return"){
 const soItems=itemsOf(id).filter(i=>i.WsCode).map(i=>({item_code:i.WsCode, qty:num((byRow[i.RowID]||{}).Qty), unit:i.Unit||"Box", retail_price:num((byRow[i.RowID]||{}).Price)})).filter(x=>x.qty>0);
-if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||"",delivery_phone:e.DeliveryPhone||""}, soItems]);
+if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||e.Address||"",delivery_phone:e.DeliveryPhone||e.Phone||""}, soItems]);
 }
 for(const [it,ch] of itChanges) await updateFields("EstimateItems", it, ch);
 await updateFields("Estimates", e, {Cartage:cart, Unloading:unl, Discount:disc, ItemsTotal:itemsTotal, GrandTotal:grand,
