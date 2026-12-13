@@ -288,6 +288,7 @@ const r=await gsRun("impersonate",[u.Username]);
 window._impAdmin={cred:CRED, user:USER, route:ROUTE, db:DB};
 CRED={u:String(u.Username).toLowerCase(), t:r.token};
 DB={}; applyAll(r.all); window._p2=true; // impersonate = full readAll
+try{ if(window.wsResetCache) wsResetCache(); }catch(_e){} // v57.1: wholesale data/rights us user ke
 const match=(DB.Users||[]).find(x=>String(x.Username).toLowerCase()===String(u.Username).toLowerCase()) || u;
 USER=match; USER._roles=String(match.Role||"").split(",").map(s=>s.trim()).filter(Boolean); if(USER._roles.length>1) USER.Role=USER._roles[0]; window._rolePicked=USER._roles.length<=1;
 $("su-name").textContent=USER.Name; $("su-role").textContent=USER.Role+" · 🧪 TEST"; $("su-av").innerHTML=esc(initials(USER.Name));
@@ -300,7 +301,7 @@ const S=window._impAdmin; if(!S) return;
 busy(true,"Wapas Admin…");
 try{ await gsRun("impersonateEnd",[CRED.u]); }catch(e){}
 window._impAdmin=null; impBanner(false);
-CRED=S.cred; USER=S.user; DB={};
+CRED=S.cred; USER=S.user; DB={}; try{ if(window.wsResetCache) wsResetCache(); }catch(_e){}
 try{ await loadAllData("Admin data reload…"); }catch(e){ DB=S.db; }
 $("su-name").textContent=USER.Name; $("su-role").textContent=USER.Role; $("su-av").innerHTML=USER.PhotoURL?`<img src="${esc(photoURL(USER.PhotoURL))}" referrerpolicy="no-referrer">`:esc(initials(USER.Name));
 window._rolePicked=true; ROUTE="home"; buildNav(); render(); scrWM(true); busy(false); toast("↩ Admin wapas");

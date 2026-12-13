@@ -48,6 +48,8 @@ const v= pl==="P2" ? it.sp2 : it.sp1;
 return v==null? (pl==="P2"? (it.sp1!=null?num(it.sp1):0) : 0) : num(v);
 }
 
+function wsResetCache(){ window.WS=null; window._PO=null; window._TR=null; window._RL=null; window._wsCB=null; window._wsCBR=null; window._wsRL2=null; window._wsExpSum=null; window._wsExpSumKey=null; window._wsLedgerFor=""; window._chqRows=null; window._wsTab="dash"; window._wsS={mode:"view",idx:0}; } // v57.1: login-as / wapas par wholesale cache saaf
+window.wsResetCache=wsResetCache;
 /* ---------- rights (v57) ---------- */
 function wsPerms(){ const p=(WS&&WS.perms)||{tabs:[],rights:[]}; return {tabs:p.tabs||[], rights:p.rights||[]}; }
 function wsCan(tab){ return isAdmin() || wsPerms().tabs.includes(tab); }
