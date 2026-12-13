@@ -541,11 +541,23 @@ return `<div class="card"><div class="section-h"><h3>📝 Sales Orders (${open.l
 ${tagBar}
 ${open.length? `<div class="tbl-wrap"><table><tr><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th>Tag</th><th>Comments</th><th class="r">Value</th><th></th></tr>
 ${open.map(v=>`<tr><td><b>${esc(v.vno)}</b>${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.src_est)}<br>${esc(v.customer_name||"")}</div>`:""}<div class="muted" style="font-size:.68rem">👤 ${esc(v.created_by||"")}</div></td><td>${fmtDate(v.vdate)}</td><td><b>${esc(v.party_name)}</b></td><td class="muted" style="font-size:.75rem;max-width:260px">${(v.items||[]).map(i=>esc(i.item_name)+" ×"+i.qty+(i.narration?" <i>("+esc(i.narration)+")</i>":"")).join(", ")}</td><td><select style="padding:.25rem .3rem;font-size:.8rem;width:auto" onchange="wsSoTagSet('${v.vno}',this.value)">${TAGS.map(t=>`<option ${tagOf(v)===t?'selected':''}>${t}</option>`).join("")}</select></td><td class="muted" style="font-size:.78rem;max-width:200px">${esc(v.notes||"")}${v.src_est&&v.delivery_address?`<div>📍 ${esc(v.delivery_address)}${v.delivery_phone?" · 📞 "+esc(v.delivery_phone):""}</div>`:""}</td><td class="r">${v.src_est?`<b>${money((v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0)-num(v.retail_discount))}</b><div class="muted" style="font-size:.68rem">customer rate${num(v.retail_discount)?" · disc "+money(v.retail_discount):""}</div>`:money(v.grand_total)}</td>
-<td style="white-space:nowrap"><button class="btn small" onclick="wsHoldToSale('${v.vno}')">→ Sale Challan</button>
+<td style="white-space:nowrap"><button class="btn small ghost" title="Dealer ko bhejne ke liye order confirmation message" onclick="wsSoCopyMsg('${v.vno}')">📋 Copy msg</button> <button class="btn small" onclick="wsHoldToSale('${v.vno}')">→ Sale Challan</button>
 <button class="btn small dark" onclick="wsOpenVoucher('HOLD', wsVouchers('HOLD').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>
 <button class="btn small ghost" onclick="wsViewVoucher('${v.vno}')">View</button>
 <button class="btn small danger ghost" onclick="wsCancelV('${v.vno}')">✖</button></td></tr>`).join("")}</table></div>`
 : `<div class="card empty">"${esc(curTag)}" tag mein koi sales order nahi.</div>`}`;
+}
+function wsSoMsgText(v){ // v59: dealer ko order confirmation
+const lines=(v.items||[]).map(i=>`${i.item_name} - ${num(i.qty)} ${i.unit||"Box"}${i.narration?" ("+i.narration+")":""}`).join("\n");
+return `We have got following order from you. Please Note:\n\n${lines}\n\nPls verify.\nThanks`;
+}
+async function wsSoCopyMsg(vno){
+const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v) return;
+const txt=wsSoMsgText(v); let ok=false; try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){}
+if(ok) toast("Message copy ho gaya ✓ — WhatsApp par paste karo");
+const p=wsPartyByCode(v.party_code)||{}; const ph=String(v.customer_phone||p.phone||"").replace(/\D/g,""); const wa=ph? "https://wa.me/"+(ph.length===10?"91"+ph:ph)+"?text="+encodeURIComponent(txt) : "https://wa.me/?text="+encodeURIComponent(txt);
+openModal("📋 Order message — "+vno+" · "+esc(v.party_name), `<textarea id="so-msg" style="width:100%;height:220px;font-family:inherit;font-size:.9rem">${esc(txt)}</textarea>
+<div style="margin-top:.6rem"><button class="btn" onclick="(function(){var t=document.getElementById('so-msg');t.select();try{document.execCommand('copy');}catch(e){} try{navigator.clipboard.writeText(t.value);}catch(e){} toast('Copied ✓');})()">📋 Copy</button> <a class="btn ghost" target="_blank" href="${wa}">WhatsApp mein kholo</a> <button class="btn ghost" onclick="closeModal()">Close</button></div>`);
 }
 async function wsSoTagSet(vno, tag){ // v56
 busy(true,"…"); try{ await gsRun("wsSoTag",[vno, tag]); const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(v) v.so_tag=tag; busy(false); toast(vno+" → "+tag); render(); }catch(e){ busy(false); toast(e.message); render(); }
@@ -1151,5 +1163,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v10.3 — purchase price admin-only";
+window._WS_BUILD="WS v11 — SO copy msg";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
