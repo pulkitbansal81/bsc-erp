@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v14 — Supabase (granular master rights)";
+const SERVER_BUILD = "srv sb-v15 — Supabase (role defaults sale/return)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -229,9 +229,9 @@ function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   const r = S(role);
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
   if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights"), rights: WS_ALL_RIGHTS.slice() };
-  if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sorder","pending","stock","masters"], rights: ["party.add"] };
+  if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
   if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","cat.add","party.add"] };
-  if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sorder","pending","stock","ledger","cheques","payments"], rights: [] };
+  if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
   return { tabs: [], rights: [] };
 }
 async function wsPermsOf(ur: { name: string; role: string }, username: string): Promise<{ tabs: string[]; rights: string[] }> {
