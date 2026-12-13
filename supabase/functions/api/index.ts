@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v15 — Supabase (role defaults sale/return)";
+const SERVER_BUILD = "srv sb-v16 — Supabase (purchase price admin-only)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -268,7 +268,8 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if (fn === "wsMasterSave") { const k = S(args?.[0]); const isEdit = !!S((args?.[1] as Record<string, unknown>)?.code); const need2 = k + (isEdit ? ".edit" : ".add"); if (!wsHasRight(perms.rights, need2)) throw new Error("Master right nahi hai: " + need2); }
   if (fn === "wsItemDelete" && !wsHasRight(perms.rights, "item.del")) throw new Error("Item delete ka right nahi hai");
   if (fn === "wsCatDelete" && !wsHasRight(perms.rights, "cat.del")) throw new Error("Category delete ka right nahi hai");
-  if (fn === "wsPricesSet" && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item price (edit) ka right nahi hai");
+  if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
+  if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
   return { ...ur, perms };
 }
 async function requireAdminOrPM(ctx: Ctx): Promise<string> {
@@ -1054,7 +1055,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
   if (fn.startsWith("ws")) { // Wholesale: Admin / EA / per-user rights (v57)
     const ur = await requireWholesale(ctx, fn, (args || []) as unknown[]);
     switch (fn) {
-      case "wsBootstrap": return { ...(await wsBootstrap()), perms: ur.perms, me: ctx.u };
+      case "wsBootstrap": { const b = await wsBootstrap(); if (!isAdminRole(ur.role)) { b.items = (b.items as Record<string, unknown>[]).map((i) => ({ ...i, purchase_price: null })); } return { ...b, perms: ur.perms, me: ctx.u }; } // v58.3: purchase price sirf Admin
       case "wsPermsList": { await requireOwner(ctx); const rows = await usersRows(); const users = rows.slice(1).filter((r) => S(r[1]) && !isAdminRole(S(r[4]))).map((r) => ({ name: S(r[1]), username: S(r[2]), role: S(r[4]), branch: S(r[9]), active: S(r[7] || "Active") !== "Inactive", defaults: wsRoleDefaults(S(r[4])) })); const saved = await wsRpc("ws_perms_all", {}); return { users, saved, tabs: WS_ALL_TABS.filter((t) => t !== "rights"), rights: WS_ALL_RIGHTS }; }
       case "wsPermsSet": { await requireOwner(ctx); return await wsRpc("ws_perms_set", { p_user: S(args?.[0]), p_tabs: args?.[1] || [], p_rights: args?.[2] || [], p_by: ur.name }); }
       case "wsMasterSave": return await wsMasterSave(S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ur.name);
