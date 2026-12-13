@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v16 — Supabase (purchase price admin-only)";
+const SERVER_BUILD = "srv sb-v17 — Supabase (wsTabs at login)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -165,7 +165,8 @@ async function login_(auth: Auth) {
   try { await accessLog(u, ur.name, ur.role, "login", "", 1); } catch (_) { /* */ }
   const tok = crypto.randomUUID();
   await setProp("tok_" + u, JSON.stringify({ t: tok, at: Date.now(), c: Date.now() }));
-  return { token: tok, all: await readAll(CORE_TABS, { u, t: tok }, true, { u, imp: "" }), phase: 1 };
+  const wsp = await wsPermsOf(ur, u); // v58.4: menu mein Wholesale tab tabhi jab tabs hon
+  return { token: tok, all: await readAll(CORE_TABS, { u, t: tok }, true, { u, imp: "" }), phase: 1, wsTabs: wsp.tabs };
 }
 async function requireAuth(auth: Auth): Promise<Ctx> {
   if (!auth || !auth.u || !auth.t) throw new Error("SESSION: session nahi mila — dobara login karein");
@@ -857,7 +858,8 @@ async function impersonate(target: string, ctx: Ctx) {
   await setProp("imp_" + t, JSON.stringify({ t: tok, at: Date.now(), by: ctx.u }));
   const ur = await userRec(ctx.u);
   try { await accessLog(ctx.u, ur.name, ur.role, "impersonate", "login as " + t, 1); } catch (_) { /* */ }
-  return { token: tok, all: await readAll(null, { u: t, t: tok }, false, { u: t, imp: ctx.u }) };
+  const tur = await userRec(t); const wsp = await wsPermsOf(tur, t); // target user ke rights (Admin ke nahi)
+  return { token: tok, all: await readAll(null, { u: t, t: tok }, false, { u: t, imp: ctx.u }), wsTabs: wsp.tabs };
 }
 async function impersonateEnd(target: string) {
   await delProp("imp_" + low(target));

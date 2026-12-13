@@ -208,6 +208,7 @@ const _t0=Date.now();
 const r = await gsRun("login");
 const _t1=Date.now();
 if(r && r.token) CRED = {u:CRED.u, t:r.token}; // v24: password ab memory mein bhi nahi rehta — har call sirf token se
+window._wsTabs = (r && r.wsTabs) || []; // v58.4: wholesale rights (menu ke liye)
 // SPEED: login response ke saath hi poora data aa jaata hai — doosri server call nahi lagti
 window._p2 = !(r && r.phase===1); // v27: phase-1 login → baaki tabs background mein (loadPhase2)
 if(r && r.all){ busy(true,"Connecting to database…"); applyAll(r.all); busy(false);
@@ -286,7 +287,7 @@ busy(true,"Login as "+u.Name+"…");
 try{
 const r=await gsRun("impersonate",[u.Username]);
 window._impAdmin={cred:CRED, user:USER, route:ROUTE, db:DB};
-CRED={u:String(u.Username).toLowerCase(), t:r.token};
+CRED={u:String(u.Username).toLowerCase(), t:r.token}; window._wsTabs=(r&&r.wsTabs)||[];
 DB={}; applyAll(r.all); window._p2=true; // impersonate = full readAll
 try{ if(window.wsResetCache) wsResetCache(); }catch(_e){} // v57.1: wholesale data/rights us user ke
 const match=(DB.Users||[]).find(x=>String(x.Username).toLowerCase()===String(u.Username).toLowerCase()) || u;
@@ -301,7 +302,7 @@ const S=window._impAdmin; if(!S) return;
 busy(true,"Wapas Admin…");
 try{ await gsRun("impersonateEnd",[CRED.u]); }catch(e){}
 window._impAdmin=null; impBanner(false);
-CRED=S.cred; USER=S.user; DB={}; try{ if(window.wsResetCache) wsResetCache(); }catch(_e){}
+CRED=S.cred; USER=S.user; DB={}; window._wsTabs=["dash"]; try{ if(window.wsResetCache) wsResetCache(); }catch(_e){}
 try{ await loadAllData("Admin data reload…"); }catch(e){ DB=S.db; }
 $("su-name").textContent=USER.Name; $("su-role").textContent=USER.Role; $("su-av").innerHTML=USER.PhotoURL?`<img src="${esc(photoURL(USER.PhotoURL))}" referrerpolicy="no-referrer">`:esc(initials(USER.Name));
 window._rolePicked=true; ROUTE="home"; buildNav(); render(); scrWM(true); busy(false); toast("↩ Admin wapas");
@@ -359,7 +360,7 @@ keys.filter(k=>k!=="stock").forEach(k=>M.push([k, MODULES[k][0], MODULES[k][1]])
 if(String(role).trim().toUpperCase()==="EA" && !M.some(x=>x[0]==="fillims")) M.push(["fillims", MODULES.fillims[0], MODULES.fillims[1]]);
 if(String(role).trim().toUpperCase()==="EA" && !M.some(x=>x[0]==="wsacct")) M.push(["wsacct","Wholesale Accounts","🧾"]); // EA ko wholesale
 // v57: Dispatch Manager / Purchase Manager / Wholesale CRM ko wholesale module (andar tabs rights se)
-if(/dispatch|purchase|(wholesale.*crm|crm.*wholesale)/i.test(String(role)) && !M.some(x=>x[0]==="wsacct")) M.push(["wsacct","Wholesale","🧾"]);
+if((/dispatch|purchase|(wholesale.*crm|crm.*wholesale)/i.test(String(role)) || (window._wsTabs||[]).length) && !M.some(x=>x[0]==="wsacct")) M.push(["wsacct","Wholesale","🧾"]); // v58.4: ya Admin ne rights diye hon
 // v21.1: "Purchase Manager" role (naam mein "purchase") ko IMS / Purchase auto milta hai — EA ko nahi
 if(String(role).toLowerCase().indexOf("purchase")>-1 && !M.some(x=>x[0]==="imsdash")) M.push(["imsdash", MODULES.imsdash[0], MODULES.imsdash[1]]);
 // v21.6: "Dispatch Manager" role ko dispatch status update ka right auto milta hai — same jaisa CRM ke paas hai
