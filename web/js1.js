@@ -1506,8 +1506,8 @@ ${cur?` <b>(abhi stock: ${siClosing(cur)})</b>`:""}</div>`;
 return `
 <div class="item-row" style="grid-template-columns:1fr 64px 58px 90px 86px 36px 36px 30px">
 <div class="isrch">
-<input placeholder="Type item name… (wholesale list)" value="${esc(it.ItemName)}" autocomplete="off" title="${it.WsCode?'Wholesale code: '+esc(it.WsCode):'List se item chuno'}"
-oninput="itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onblur="hideSugg(${i})" style="${it.WsCode?'border-color:#0E8A4D;background:#F3FBF6':(it.ItemName?'border-color:#C0392B':'')}">
+<input placeholder="Type item name… (wholesale / godown)" value="${esc(it.ItemName)}" autocomplete="off" title="${it.WsCode?'Wholesale code: '+esc(it.WsCode):it.Stk?'Branch godown stock se':'List se item chuno'}"
+oninput="itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onblur="hideSugg(${i})" style="${it.WsCode?'border-color:#0E8A4D;background:#F3FBF6':it.Stk?'border-color:#E8B23B;background:#FFF8E6':(it.ItemName?'border-color:#C0392B':'')}">
 <div class="isugg" id="isugg-${i}"></div>
 </div>
 <input type="number" placeholder="Qty" value="${esc(it.Qty)}" oninput="EST_ITEMS[${i}].Qty=this.value;calcEst()">
@@ -1550,16 +1550,27 @@ if(!window._wsLite){ wsLiteLoad().then(()=>{ if(document.activeElement===inp) it
 const words=q.split(/\s+/).filter(Boolean);
 const matches = q? window._wsLite.filter(x=>{ const n=String(x.name).toLowerCase()+" "+String(x.code).toLowerCase(); return words.every(w=>n.includes(w)); }).slice(0,10) : [];
 window._isugg = matches;
-let s = matches.map((x,j)=>`<div onmousedown="pickItem(${i},${j})">${esc(x.name)} <span class="muted">· ${esc(x.cat||"")}${x.special?" · SPL":""}</span></div>`).join("");
+// v54: apni branch ke godown (Stock Management) ke items bhi — chunne par stock us godown se minus hota hai (wholesale SO mein nahi jata)
+const _gset=new Set(myGodowns().map(g=>g.GodownID));
+const gmatches = q? (DB.StockItems||[]).filter(x=>_gset.has(x.GodownID) && words.every(w=>String(x.Name).toLowerCase().includes(w))).slice(0,6) : [];
+window._gsugg = gmatches;
+let s = gmatches.map((x,j)=>`<div onmousedown="pickGodownItem(${i},${j})" style="background:#FFF8E6">📦 ${esc(x.Name)} <span class="muted">· ${esc(gdName(x.GodownID))} · stock <b>${siClosing(x)}</b></span></div>`).join("");
+s += matches.map((x,j)=>`<div onmousedown="pickItem(${i},${j})">${esc(x.name)} <span class="muted">· ${esc(x.cat||"")}${x.special?" · SPL":""}</span></div>`).join("");
 if(q && !matches.some(x=>String(x.name).toLowerCase()===q))
 s += `<div class="addnew" onmousedown="addNewItemInline(${i})">＋ Add Spl Item “${esc(inp.value.trim())}” (wholesale list mein nahi hai)</div>`;
 box.innerHTML = s;
 box.style.display = s ? "block" : "none";
 }
 function hideSugg(i){ setTimeout(()=>{ const b=$("isugg-"+i); if(b) b.style.display="none"; }, 180); }
+function pickGodownItem(i, j){ // v54: branch godown ka item — ST on, wholesale code nahi
+const x = window._gsugg[j]; if(!x) return;
+EST_ITEMS[i].ItemName = x.Name; EST_ITEMS[i].WsCode = ""; EST_ITEMS[i].Stk = true; EST_ITEMS[i].StkG = x.GodownID;
+renderItemRows();
+setTimeout(()=>{ const r=document.querySelectorAll("#es-items .item-row")[i]; const q=r&&r.querySelector('input[type=number]'); if(q) q.focus(); },30);
+}
 function pickItem(i, j){
 const x = window._isugg[j]; if(!x) return;
-EST_ITEMS[i].ItemName = x.name; EST_ITEMS[i].WsCode = x.code;
+EST_ITEMS[i].ItemName = x.name; EST_ITEMS[i].WsCode = x.code; EST_ITEMS[i].Stk = false; EST_ITEMS[i].StkG = "";
 renderItemRows();
 setTimeout(()=>{ const r=document.querySelectorAll("#es-items .item-row")[i]; const q=r&&r.querySelector('input[type=number]'); if(q) q.focus(); },30);
 }
@@ -1626,7 +1637,7 @@ if(cc && cc.Salesman) sm = cc.Salesman;
 const items = EST_ITEMS.filter(x=>x.ItemName.trim() && num(x.Qty)>0);
 if(!items.length) return toast("Add at least one item with qty.");
 // v48: Sale estimate ke har item ka wholesale code hona chahiye (list se chuno ya "Add Spl Item")
-if(type!=="Return"){ const nw=items.find(x=>!x.WsCode); if(nw) return toast('"'+nw.ItemName+'" wholesale list se nahi chuna — suggestion se select karo ya "Add Spl Item" dabao.'); }
+if(type!=="Return"){ const nw=items.find(x=>!x.WsCode && !x.Stk); if(nw) return toast('"'+nw.ItemName+'" list se nahi chuna — wholesale item ya 📦 godown item suggestion se select karo, ya "Add Spl Item" dabao.'); }
 // v22: ST-flagged items — save se pehle match verify (naam + chuna hua godown)
 // v28.2: Return estimate par bhi ST chalta hai — stock PLUS hota hai (StockOut row RefType "Return", Stock Management mein IN ki tarah ginti)
 const stkRows=[];
