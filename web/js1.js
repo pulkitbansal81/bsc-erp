@@ -1722,6 +1722,8 @@ try{
 const so=await gsRun("estWsSo",[estId,{customer_name:cname,customer_phone:phone,retail_discount:num($("es-disc").value),notes:"Retail estimate "+estId+(notes?" · "+notes:""),delivery_address:daddr||"",delivery_phone:dphone||""},
 items.filter(x=>x.WsCode).map(x=>({item_code:x.WsCode,qty:num(x.Qty),unit:x.Unit||"Box",retail_price:num(x.Price)}))]);
 if(so&&so.vno) soMsg=" · SO "+so.vno;
+else if(so&&so.skipped==="no-branch") alert("⚠ Wholesale Sales Order NAHI bana: aapke user (\""+USER.Name+"\") ki Branch Users mein \"Civil Lines\" ya \"Hambran Road\" set nahi hai (ya aap Admin ho). Admin se Branch set karwao.");
+else if(so&&!so.vno) soMsg=" · (SO nahi — koi wholesale item nahi)";
 }catch(e){ alert("⚠ Estimate save ho gaya PAR wholesale Sales Order NAHI bana:\n"+e.message+"\n\nAdmin ko batao."); }
 }
 if(type==="Return" && refMode==="Cash return" && refAmt>0){
