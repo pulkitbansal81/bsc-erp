@@ -48,12 +48,18 @@ const v= pl==="P2" ? it.sp2 : it.sp1;
 return v==null? (pl==="P2"? (it.sp1!=null?num(it.sp1):0) : 0) : num(v);
 }
 
+/* ---------- rights (v57) ---------- */
+function wsPerms(){ const p=(WS&&WS.perms)||{tabs:[],rights:[]}; return {tabs:p.tabs||[], rights:p.rights||[]}; }
+function wsCan(tab){ return isAdmin() || wsPerms().tabs.includes(tab); }
+function wsRight(k){ return isAdmin() || wsPerms().rights.includes(k); }
 /* ---------- main screen ---------- */
 function vWSAcct(){
 if(!WS){ wsLoad(); return `<div class="card empty">Wholesale data load ho raha hai…</div>`; }
+if(!isAdmin() && !wsPerms().tabs.length) return `<div class="card empty">Wholesale module ka access nahi hai — Admin se right lo.</div>`;
+if(!wsCan(window._wsTab)){ const first=wsPerms().tabs[0]||"dash"; window._wsTab=first; }
 const t=window._wsTab;
 const MENU=[["dash","▦ Dashboard"],["masters","⚙️ Masters"],["sale","🧾 Sale"],["po","📋 Purchase Orders"+(window._PO?(" ("+poCounts().all+")"):"")],["trips","🚚 Ready to Delivery"+(window._TR?(" ("+trCounts().open+")"):"")],["purchase","📥 Purchase"],["sreturn","↩ Sale Return"],["sorder","📝 Sales Orders ("+wsVouchers("HOLD").filter(v=>v.status==="Open").length+")"],["pending","🚚 Dispatch Status ("+wsVouchers("SALE").filter(v=>v.status==="Active"&&v.dispatch_status!=="Dispatched").length+")"],["payments","💰 Payments"],["stock","🗃 Stock"],["expense","💸 Expense"],["cashbook","📒 Daily Cash Book"],["ledger","📒 Ledgers"],["cheques","🏦 Cheque Register"]];
-const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="trips"?(window.wsTrips?wsTrips():"") : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : wsLedger();
+const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="trips"?(window.wsTrips?wsTrips():"") : t==="rights"?wsRights() : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : wsLedger();
 return `<style>
 .ws-sug{position:absolute;z-index:60;left:0;right:0;top:100%;background:#fff;border:1px solid #cdd;border-radius:8px;max-height:260px;overflow:auto;box-shadow:0 6px 18px #0003;display:none}
 .ws-sug-item{padding:.5rem .6rem;cursor:pointer;border-bottom:1px solid #eef;font-size:.9rem}
@@ -63,7 +69,7 @@ return `<style>
 </style>
 <div style="display:flex;gap:.8rem;align-items:flex-start;flex-wrap:wrap">
 <div style="flex:0 0 165px;min-width:150px;display:flex;flex-direction:column;gap:.3rem">
-${MENU.map(x=>`<button class="btn small ${t===x[0]?'':'ghost'}" style="text-align:left" onclick="window._wsTab='${x[0]}';render()">${x[1]}</button>`).join("")}
+${MENU.filter(x=>wsCan(x[0])).concat(isAdmin()?[["rights","🔐 Rights (users)"]]:[]).map(x=>`<button class="btn small ${t===x[0]?'':'ghost'}" style="text-align:left" onclick="window._wsTab='${x[0]}';render()">${x[1]}</button>`).join("")}
 <button class="btn small ghost" style="text-align:left" onclick="wsLoadForce()">🔄 Refresh</button>
 </div>
 <div style="flex:1;min-width:280px">${body}</div>
@@ -75,15 +81,15 @@ const holds=wsVouchers("HOLD").filter(v=>v.status==="Open");
 const today=todayStr();
 const tSale=wsVouchers("SALE").filter(v=>v.status==="Active" && String(v.vdate).slice(0,10)===today);
 return `<div class="grid g3">
-<div class="card stat ${pend.length?'bad':'ok'} click" style="cursor:pointer" onclick="window._wsTab='pending';render()"><div class="v">${pend.length}</div><div class="l">🚚 Pending Dispatches</div></div>
-<div class="card stat"><div class="v">${tSale.length}</div><div class="l">Aaj ke Sale bills · ${money(tSale.reduce((a,v)=>a+num(v.grand_total),0))}</div></div>
-<div class="card stat ${holds.length?'warn':''} click" style="cursor:pointer" onclick="window._wsTab='sorder';render()"><div class="v">${holds.length}</div><div class="l">📝 Open Sales Orders</div></div>
+${wsCan("pending")?`<div class="card stat ${pend.length?'bad':'ok'} click" style="cursor:pointer" onclick="window._wsTab='pending';render()"><div class="v">${pend.length}</div><div class="l">🚚 Pending Dispatches</div></div>`:""}
+${wsCan("sale")?`<div class="card stat"><div class="v">${tSale.length}</div><div class="l">Aaj ke Sale bills · ${money(tSale.reduce((a,v)=>a+num(v.grand_total),0))}</div></div>`:""}
+${wsCan("sorder")?`<div class="card stat ${holds.length?'warn':''} click" style="cursor:pointer" onclick="window._wsTab='sorder';render()"><div class="v">${holds.length}</div><div class="l">📝 Open Sales Orders</div></div>`:""}
 </div>
-${(()=>{ if(!window.poCounts) return ""; if(!window._PO){ poLoad(); return ""; } const c=poCounts(); return `<div class="grid g3" style="margin-top:.6rem">
+${(()=>{ if(!window.poCounts || !(wsCan("po")||wsCan("trips"))) return ""; if(!window._PO){ poLoad(); return ""; } const c=poCounts(); return `<div class="grid g3" style="margin-top:.6rem">${wsCan("po")?`
 <div class="card stat ${c.step1late?'bad':c.step1?'warn':'ok'} click" style="cursor:pointer" onclick="window._wsTab='po';window._poTab='step1';render()"><div class="v">${c.step1}</div><div class="l">1️⃣ PO issue pending${c.step1late?' · '+c.step1late+' LATE':''}</div></div>
 <div class="card stat ${c.fu?'warn':'ok'} click" style="cursor:pointer" onclick="window._wsTab='po';window._poTab='fu';render()"><div class="v">${c.fu}</div><div class="l">📞 Aaj ke supplier followups</div></div>
-<div class="card stat click" style="cursor:pointer" onclick="window._wsTab='po';window._poTab='ready';render()"><div class="v">${c.ready}</div><div class="l">✅ PO ready (maal uthana hai) · 🟡 ${c.half} half</div></div>
-${(()=>{ if(!window.trCounts) return ""; if(!window._TR){ trLoad(); return ""; } const tc=trCounts(); return `<div class="card stat ${tc.late?'bad':tc.open?'warn':'ok'} click" style="cursor:pointer" onclick="window._wsTab='trips';render()"><div class="v">${tc.open}</div><div class="l">🚚 Lorry trips open${tc.late?' · '+tc.late+' LATE':''}</div></div>`; })()}
+<div class="card stat click" style="cursor:pointer" onclick="window._wsTab='po';window._poTab='ready';render()"><div class="v">${c.ready}</div><div class="l">✅ PO ready (maal uthana hai) · 🟡 ${c.half} half</div></div>`:""}
+${(()=>{ if(!window.trCounts || !wsCan("trips")) return ""; if(!window._TR){ trLoad(); return ""; } const tc=trCounts(); return `<div class="card stat ${tc.late?'bad':tc.open?'warn':'ok'} click" style="cursor:pointer" onclick="window._wsTab='trips';render()"><div class="v">${tc.open}</div><div class="l">🚚 Lorry trips open${tc.late?' · '+tc.late+' LATE':''}</div></div>`; })()}
 </div>`; })()}
 <div class="muted" style="margin-top:.8rem;font-size:.78rem">Pending Dispatches module (status update) agla step — abhi count sab Active sale bills ka. Baaki 2 cards ki jagah reserve hai, functionalities discuss karke daalenge.</div>`;
 }
@@ -92,18 +98,18 @@ ${(()=>{ if(!window.trCounts) return ""; if(!window._TR){ trLoad(); return ""; }
 function wsMasters(){ // v49: sirf headings, click karke khulta hai
 const O=window._wsMO=window._wsMO||{};
 const sec=(key,title,btn,body)=>`<div class="card" style="margin-top:.6rem;padding:0;overflow:hidden"><div style="display:flex;align-items:center;gap:.5rem;padding:.7rem .9rem;cursor:pointer;user-select:none;${O[key]?'border-bottom:1px solid var(--line)':''}" onclick="window._wsMO['${key}']=!window._wsMO['${key}'];render()"><span style="font-size:.8rem">${O[key]?'▼':'▶'}</span><h3 style="margin:0;flex:1">${title}</h3>${btn?`<span onclick="event.stopPropagation()">${btn}</span>`:''}</div>${O[key]?`<div style="padding:.6rem .9rem">${body}</div>`:''}</div>`;
-return `${sec('cats','📁 Categories ('+wsCats().length+')','<button class="btn small" onclick="wsEditCat()">＋ Add</button>',`
-${wsCats().map(c=>`<div class="rowline"><span>${esc(c.code)} <span class="muted" style="font-size:.7rem">· ${wsItems().filter(i=>i.category_code===c.code).length} items</span></span><b>${esc(c.name)} <a href="javascript:void 0" onclick="wsEditCat('${c.code}')">✎</a> ${isAdmin()?`<a href="javascript:void 0" style="color:var(--bad)" title="Delete (sirf khaali category)" onclick="wsDelCat('${c.code}')">✖</a>`:""}</b></div>`).join("")||'<div class="muted">Pehli category banao — har item kisi category ke under hi aayega.</div>'}`)}
-${sec('whs','🏬 Warehouses ('+wsWhs().length+')','<button class="btn small" onclick="wsEditWh()">＋ Add</button>',`${wsWhs().map(w=>`<div class="rowline"><span>${esc(w.code)}</span><b>${esc(w.name)} <a href="javascript:void 0" onclick="wsEditWh('${w.code}')">✎</a></b></div>`).join("")||'<div class="muted">Kam se kam ek warehouse banao.</div>'}`)}
+return `${sec('cats','📁 Categories ('+wsCats().length+')',wsRight("cat")?'<button class="btn small" onclick="wsEditCat()">＋ Add</button>':'',`
+${wsCats().map(c=>`<div class="rowline"><span>${esc(c.code)} <span class="muted" style="font-size:.7rem">· ${wsItems().filter(i=>i.category_code===c.code).length} items</span></span><b>${esc(c.name)} ${wsRight("cat")?`<a href="javascript:void 0" onclick="wsEditCat('${c.code}')">✎</a> <a href="javascript:void 0" style="color:var(--bad)" title="Delete (sirf khaali category)" onclick="wsDelCat('${c.code}')">✖</a>`:""}</b></div>`).join("")||'<div class="muted">Pehli category banao — har item kisi category ke under hi aayega.</div>'}`)}
+${sec('whs','🏬 Warehouses ('+wsWhs().length+')',wsRight("wh")?'<button class="btn small" onclick="wsEditWh()">＋ Add</button>':'',`${wsWhs().map(w=>`<div class="rowline"><span>${esc(w.code)}</span><b>${esc(w.name)} ${wsRight("wh")?`<a href="javascript:void 0" onclick="wsEditWh('${w.code}')">✎</a>`:""}</b></div>`).join("")||'<div class="muted">Kam se kam ek warehouse banao.</div>'}`)}
 ${(()=>{ const spl=wsItems().filter(i=>i.special && (i.purchase_price==null || i.purchase_price==="")); return spl.length? sec('spl','⭐ Spl items — purchase price pending ('+spl.length+')','',`<div class="muted" style="font-size:.78rem">Retail estimate se "Add Spl Item" ke through bane items — purchase price aur sahi category bharo.</div>
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Added by</th><th></th></tr>
-${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap"><button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button>${isAdmin()?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
-${sec('items','📦 Item Master ('+wsItems().length+')','<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> <button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>',`<input placeholder="Search item…" value="${esc(window._wsItQ||'')}" oninput="window._wsItQ=this.value;window._refocusId=this.id" id="ws-itq" onchange="render()" style="max-width:300px">
+${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap">${wsRight("item")?`<button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button><button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
+${sec('items','📦 Item Master ('+wsItems().length+')',wsRight("item")?'<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> <button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>':'<button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button>',`<input placeholder="Search item…" value="${esc(window._wsItQ||'')}" oninput="window._wsItQ=this.value;window._refocusId=this.id" id="ws-itq" onchange="render()" style="max-width:300px">
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th class="r">SP1</th><th class="r">SP2</th><th class="r">Purchase ₹</th><th></th></tr>
-${wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())).slice(0,100).map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td><td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td><td style="white-space:nowrap"><button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>${isAdmin()?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}
+${wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())).slice(0,100).map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td><td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td><td style="white-space:nowrap">${wsRight("item")?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button><button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`)}
-${sec('parties','👥 Party Master ('+wsParties().length+')','<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>',`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
-${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')">✎</button></td></tr>`).join("")}
+${sec('parties','👥 Party Master ('+wsParties().length+')',wsRight("party")?'<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>':'',`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
+${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')" ${wsRight("party")?"":'style="display:none"'}>✎</button></td></tr>`).join("")}
 </table></div>`)}`;
 }
 function wsEditCat(code){
@@ -916,6 +922,37 @@ saveDone("wse");
 }
 async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,"…"); try{ await gsRun("wsExpCancel",[eno]); busy(false); wsReload(); }catch(e){ busy(false); toast(e.message); } }
 
+/* ============================ RIGHTS (v57, Admin) ============================ */
+const WS_TAB_LABELS={dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
+const WS_RIGHT_LABELS={cat:"Category create/edit/delete",wh:"Warehouse create/edit",item:"Item master (add/edit/delete/prices)",party:"Party master"};
+window._wsRL2=null;
+async function wsRightsLoad(force){ if(window._wsRL2 && !force) return; try{ window._wsRL2=await gsRun("wsPermsList",[]); }catch(e){ window._wsRL2={users:[],saved:{},tabs:[],rights:[],err:e.message}; } render(); }
+function wsRights(){
+if(!window._wsRL2){ wsRightsLoad(); return `<div class="card empty">Users load…</div>`; }
+const R=window._wsRL2; if(R.err) return `<div class="card empty">${esc(R.err)}</div>`;
+const sel=window._wsRU||""; const u=R.users.find(x=>x.username===sel);
+const cur=(un)=>{ const uu=R.users.find(x=>x.username===un); const sv=R.saved[String(un).toLowerCase()]; return sv? {tabs:sv.tabs||[],rights:sv.rights||[],custom:true} : {tabs:(uu&&uu.defaults.tabs)||[],rights:(uu&&uu.defaults.rights)||[],custom:false}; };
+return `<div class="card"><div class="section-h"><h3>🔐 Wholesale rights — kis user ko kya dikhe</h3><div class="ln"></div><button class="btn small ghost" onclick="wsRightsLoad(true)">🔄</button></div>
+<div class="muted" style="font-size:.78rem">Role se default milta hai (Dispatch Manager / Purchase Manager / Wholesale CRM / EA). User chuno → tabs aur master rights tick karo → Save. "Role default" = koi custom setting nahi.</div>
+<div class="tbl-wrap" style="margin-top:.5rem"><table><tr><th>User</th><th>Role</th><th>Branch</th><th>Tabs</th><th>Setting</th><th></th></tr>
+${R.users.map(x=>{ const c=cur(x.username); return `<tr class="${x.active?'':'muted'}" style="${sel===x.username?'background:#FFF8E6':''}"><td><b>${esc(x.name)}</b> <span class="muted" style="font-size:.72rem">${esc(x.username)}</span></td><td>${esc(x.role)}</td><td class="muted">${esc(x.branch)}</td><td class="muted" style="font-size:.74rem">${c.tabs.length?c.tabs.map(t=>WS_TAB_LABELS[t]||t).join(", "):"—"}</td><td>${c.custom?'<span class="pill p-blue">custom</span>':'<span class="pill p-gray">role default</span>'}</td><td><button class="btn small ${sel===x.username?'':'ghost'}" onclick="window._wsRU='${esc(x.username)}';render()">✎</button></td></tr>`; }).join("")}</table></div></div>
+${u?(()=>{ const c=cur(u.username); return `<div class="card" style="margin-top:.6rem"><div class="section-h"><h3>✎ ${esc(u.name)} <span class="muted" style="font-size:.8rem">· ${esc(u.role)}</span></h3><div class="ln"></div></div>
+<div class="muted" style="font-size:.74rem;font-weight:700">TABS (left sidebar)</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.3rem;margin:.3rem 0 .6rem">${R.tabs.map(t=>`<label class="rad" style="margin:0"><input type="checkbox" class="wsr-tab" value="${t}" ${c.tabs.includes(t)?'checked':''} style="width:auto"> ${esc(WS_TAB_LABELS[t]||t)}</label>`).join("")}</div>
+<div class="muted" style="font-size:.74rem;font-weight:700">MASTER RIGHTS</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:.3rem;margin:.3rem 0 .6rem">${R.rights.map(k=>`<label class="rad" style="margin:0"><input type="checkbox" class="wsr-right" value="${k}" ${c.rights.includes(k)?'checked':''} style="width:auto"> ${esc(WS_RIGHT_LABELS[k]||k)}</label>`).join("")}</div>
+<div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="btn" onclick="wsRightsSave('${esc(u.username)}')">💾 Save</button><button class="btn ghost" onclick="wsRightsSave('${esc(u.username)}',true)">↺ Role default par wapas</button><button class="btn ghost" onclick="window._wsRU='';render()">✖</button></div>
+<div class="muted" style="font-size:.72rem;margin-top:.4rem">Dashboard cards bhi tabs se: Dispatch Status → Pending dispatches · Sale → Aaj ke sale bills · Sales Orders → Open SO · Purchase Orders → PO cards · Ready to Delivery → Lorry trips.</div></div>`; })():""}`;
+}
+async function wsRightsSave(un, reset){
+const R=window._wsRL2; const u=R.users.find(x=>x.username===un); if(!u) return;
+const tabs= reset? u.defaults.tabs : [...document.querySelectorAll(".wsr-tab:checked")].map(x=>x.value);
+const rights= reset? u.defaults.rights : [...document.querySelectorAll(".wsr-right:checked")].map(x=>x.value);
+busy(true,"Saving…");
+try{ await gsRun("wsPermsSet",[un, tabs, rights]); busy(false); toast(u.name+" ke rights save ✓ (user dobara login/refresh kare)"); try{ alog("ws_rights", un+" "+tabs.join("|")); }catch(_e){} await wsRightsLoad(true); }
+catch(e){ busy(false); toast(e.message); }
+}
+
 /* ============================ DAILY CASH BOOK (v49) ============================
  * + Cash receipts (Payments: Cash, IN)   + Branch se aaya cash (retail Expenses head "…Wsale…", accept hone ke baad)
  * − Cash payments (Payments: Cash, OUT)  − Wholesale expenses (Cash)
@@ -1111,5 +1148,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v9 — SO tags";
+window._WS_BUILD="WS v10 — per-user rights";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

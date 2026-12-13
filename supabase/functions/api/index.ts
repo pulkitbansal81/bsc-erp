@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v12 — Supabase (SO tags)";
+const SERVER_BUILD = "srv sb-v13 — Supabase (ws rights)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -221,10 +221,54 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
   if (isAdminRole(ur.role) || re.test(S(ur.role))) return ur;
   throw new Error(what + " ke liye access nahi");
 }
-async function requireWholesale(ctx: Ctx) {
+// ---- v57: wholesale rights (per-user row, warna role defaults) ----
+const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","rights"];
+const WS_ALL_RIGHTS = ["cat","wh","item","party"];
+function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
+  const r = S(role);
+  if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
+  if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights"), rights: WS_ALL_RIGHTS.slice() };
+  if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sorder","pending","stock"], rights: [] };
+  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item","cat"] };
+  if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sorder","pending","stock","ledger","cheques","payments"], rights: [] };
+  return { tabs: [], rights: [] };
+}
+async function wsPermsOf(ur: { name: string; role: string }, username: string): Promise<{ tabs: string[]; rights: string[] }> {
+  if (isAdminRole(ur.role)) return wsRoleDefaults(ur.role);
+  const { data } = await SB.from("ws_user_perms").select("tabs,rights").eq("username", low(username)).maybeSingle();
+  if (data) return { tabs: (data.tabs as string[]) || [], rights: (data.rights as string[]) || [] };
+  return wsRoleDefaults(ur.role);
+}
+// fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
+const WS_FN_TAB: Record<string, string> = {
+  wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters",
+  wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
+  wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
+  wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
+  wsCashbook: "cashbook", wsCashbookRange: "cashbook", wsCashOpening: "cashbook",
+  wsPartyLedger: "ledger",
+  wsPoCreate: "po", wsPoIssue: "po", wsPoFollowup: "po", wsPoReady: "po", wsPoCancel: "po", wsPoEditItems: "po", wsPoWeight: "po",
+  wsTripCreate: "trips", wsTripPrice: "trips", wsTripBook: "trips", wsTripSlips: "trips", wsTripPrint: "trips", wsTripQc: "trips", wsTripProblem: "trips", wsTripClose: "trips", wsTripCancel: "trips", wsTripOtherItems: "trips",
+  wsPermsList: "rights", wsPermsSet: "rights",
+};
+async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   const ur = await userRec(ctx.u);
-  if (isAdminRole(ur.role) || /(^|[,\s])EA([,\s]|$)/i.test(S(ur.role))) return ur;
-  throw new Error("Wholesale module sirf Admin / EA ke liye hai");
+  const perms = await wsPermsOf(ur, ctx.u);
+  if (!perms.tabs.length) throw new Error("Wholesale module ka access nahi hai — Admin se right lo");
+  if (isAdminRole(ur.role)) return { ...ur, perms };
+  let need = WS_FN_TAB[fn] || "";
+  if (fn === "wsVoucher" || fn === "wsEdit" || fn === "wsCancel") {
+    let vt = "";
+    if (fn === "wsVoucher") vt = S((args?.[0] as Record<string, unknown>)?.vtype);
+    else { const vno = S(args?.[0]); vt = vno.startsWith("PV") ? "PURCHASE" : vno.startsWith("SR") ? "SRETURN" : vno.startsWith("HO") ? "HOLD" : vno.startsWith("OP") ? "OPENING" : "SALE"; }
+    need = vt === "PURCHASE" ? "purchase" : vt === "SRETURN" ? "sreturn" : vt === "HOLD" ? "sorder" : vt === "OPENING" ? "masters" : "sale";
+  }
+  if (need && !perms.tabs.includes(need)) throw new Error("Is kaam ka right nahi hai (" + need + ") — Admin se lo");
+  if (fn === "wsMasterSave") { const k = S(args?.[0]); if (!perms.rights.includes(k)) throw new Error("Master (" + k + ") edit ka right nahi hai"); }
+  if (fn === "wsItemDelete" && !perms.rights.includes("item")) throw new Error("Item delete ka right nahi hai");
+  if (fn === "wsCatDelete" && !perms.rights.includes("cat")) throw new Error("Category delete ka right nahi hai");
+  if (fn === "wsPricesSet" && !perms.rights.includes("item")) throw new Error("Item price ka right nahi hai");
+  return { ...ur, perms };
 }
 async function requireAdminOrPM(ctx: Ctx): Promise<string> {
   const rows = await usersRows();
@@ -1006,10 +1050,12 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
     }
     throw new Error("Unknown API: " + fn);
   }
-  if (fn.startsWith("ws")) { // Wholesale: Admin + EA
-    const ur = await requireWholesale(ctx);
+  if (fn.startsWith("ws")) { // Wholesale: Admin / EA / per-user rights (v57)
+    const ur = await requireWholesale(ctx, fn, (args || []) as unknown[]);
     switch (fn) {
-      case "wsBootstrap": return await wsBootstrap();
+      case "wsBootstrap": return { ...(await wsBootstrap()), perms: ur.perms, me: ctx.u };
+      case "wsPermsList": { await requireOwner(ctx); const rows = await usersRows(); const users = rows.slice(1).filter((r) => S(r[1]) && !isAdminRole(S(r[4]))).map((r) => ({ name: S(r[1]), username: S(r[2]), role: S(r[4]), branch: S(r[9]), active: S(r[7] || "Active") !== "Inactive", defaults: wsRoleDefaults(S(r[4])) })); const saved = await wsRpc("ws_perms_all", {}); return { users, saved, tabs: WS_ALL_TABS.filter((t) => t !== "rights"), rights: WS_ALL_RIGHTS }; }
+      case "wsPermsSet": { await requireOwner(ctx); return await wsRpc("ws_perms_set", { p_user: S(args?.[0]), p_tabs: args?.[1] || [], p_rights: args?.[2] || [], p_by: ur.name }); }
       case "wsMasterSave": return await wsMasterSave(S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ur.name);
       case "wsVoucher": { const r = await wsRpc("ws_post_voucher", { p_v: { ...(args?.[0] as Record<string, unknown>), created_by: ur.name }, p_items: args?.[1] }); return r; }
       case "wsCancel": return await wsRpc("ws_cancel_voucher", { p_vno: S(args?.[0]), p_by: ur.name });
