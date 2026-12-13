@@ -354,7 +354,7 @@ M.push(["mytasks","My Tasks","✅"],["attendance","Attendance","🕘"],["taskmgm
 const rd=(DB.Roles||[]).find(r=>String(r.RoleName)===role);
 const IMPLICIT=["mytasks","attendance","taskmgmt"];
 const keys=rd? String(rd.Modules||"").split(",").map(s=>s.trim()).filter(k=>MODULES[k] && !IMPLICIT.includes(k)) : [];
-keys.forEach(k=>M.push([k, MODULES[k][0], MODULES[k][1]]));
+keys.filter(k=>k!=="stock").forEach(k=>M.push([k, MODULES[k][0], MODULES[k][1]])); // v58: purana Check Stock hata (wholesale stock use hoga)
 // v19: EA role ko IMS upload apne aap milta hai — Roles tab mein "fillims" add karne ki zaroorat nahi
 if(String(role).trim().toUpperCase()==="EA" && !M.some(x=>x[0]==="fillims")) M.push(["fillims", MODULES.fillims[0], MODULES.fillims[1]]);
 if(String(role).trim().toUpperCase()==="EA" && !M.some(x=>x[0]==="wsacct")) M.push(["wsacct","Wholesale Accounts","🧾"]); // EA ko wholesale
@@ -372,13 +372,13 @@ return M;
 }
 if(role==="Admin") M.push(["home","BSC Dashboard","🏠"],["myscheduler","My Scheduler","⭐"]);
 M.push(["dashboard", role==="Admin"?"Retail Dashboard":"Dashboard","▦"]);
-if(role==="Data Entry"){ M.push(["attendance","Attendance","🕘"],["taskmgmt","Assigned Tasks","📌"],["newlead","Add New Lead","＋"],["addcustomer","Add Customer","👤"],["estimates","Estimates","🧾"],["autos","Auto Persons","🛺"],["stock","Check Stock","🗃"]); return M; }
+if(role==="Data Entry"){ M.push(["attendance","Attendance","🕘"],["taskmgmt","Assigned Tasks","📌"],["newlead","Add New Lead","＋"],["addcustomer","Add Customer","👤"],["estimates","Estimates","🧾"],["autos","Auto Persons","🛺"]); return M; }
 if(role==="CRM"){
-M.push(["feedback","Feedback Calls","⭐"],["paycalls","Payment Calls Report","📈"],["attendance","Attendance","🕘"],["taskmgmt","Assigned Tasks","📌"],["dispatch","Estimates & Dispatch","🚚"],["payfollow","Payment Followups","💰"],["outstanding","Outstanding","₹"],["customers","Customer Ledgers","👥"],["autos","Auto Persons","🛺"],["stock","Check Stock","🗃"]);
+M.push(["feedback","Feedback Calls","⭐"],["paycalls","Payment Calls Report","📈"],["attendance","Attendance","🕘"],["taskmgmt","Assigned Tasks","📌"],["dispatch","Estimates & Dispatch","🚚"],["payfollow","Payment Followups","💰"],["outstanding","Outstanding","₹"],["customers","Customer Ledgers","👥"],["autos","Auto Persons","🛺"]);
 return M;
 }
 if(role==="Admin"){
-M.push(["attendance","Attendance","🕘"],["taskmgmt","Task Management","📌"],["stock","Check Stock","🗃"]);
+M.push(["attendance","Attendance","🕘"],["taskmgmt","Task Management","📌"]);
 M.push(["_hdr","MASTER"]);
 M.push(["items","Items","📦"],["fillims","Fill IMS Entries","📥"],["imsdash","IMS / Purchase","🛒"],["zivainbox","Ziva Inbox","💬"],["addcustomer","Add Customer","👤"],["autos","Auto Persons","🛺"],["tasks","Tasks / Checklist","✅"],["users","Users","🔑"]);
 M.push(["_hdr","RETAIL"]);
@@ -387,7 +387,7 @@ M.push(["_hdr","WHOLESALE"]);
 M.push(["marketing","Marketing Visits","🧳"],["sampling","Sampling","🧪"]);
 return M;
 }
-M.push(["attendance","Attendance","🕘"],["taskmgmt","Assigned Tasks","📌"],["leads","Leads & Followups","☎"],["estimates","Estimates","🧾"],["quotation","Quotations","📄"],["returns","Return Goods","↩"],["customers","Customers & Ledgers","👥"],["payfollow","Payment Followups","💰"],["stock","Check Stock","🗃"]);
+M.push(["attendance","Attendance","🕘"],["taskmgmt","Assigned Tasks","📌"],["leads","Leads & Followups","☎"],["estimates","Estimates","🧾"],["quotation","Quotations","📄"],["returns","Return Goods","↩"],["customers","Customers & Ledgers","👥"],["payfollow","Payment Followups","💰"]);
 if(role==="Salesman"||role==="Manager") M.push(["checkdisp","Check Dispatch Status","🚚"]);
 if(role==="Manager") M.push(["outstanding","Outstanding","₹"]);
 if(role==="Manager") M.push(["expenses","Expenses","💸"],["daybook","Daily Cash Book","📒"],["analysis","Analysis","📊"],["paycalls","Payment Calls Report","📈"]); // v25: Analysis (apni branch); v32: CRM calls report
