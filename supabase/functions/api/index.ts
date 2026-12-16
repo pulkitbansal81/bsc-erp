@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v19 — Supabase (journal, party delete)";
+const SERVER_BUILD = "srv sb-v20 — Supabase (batch split)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1079,6 +1079,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsLists": return await wsRpc("ws_lists", {}); // v50: vehicles / salary people
       case "wsPartyOpening": { await requireOwner(ctx); return await wsRpc("ws_party_opening_set", { p_code: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name, p_note: S(args?.[2]) }); } // v61
+      case "wsBatchSplit": { await requireOwner(ctx); return await wsRpc("ws_batch_split", { p: args?.[0] || {}, p_by: ur.name }); } // v66 Admin
       case "wsJournal": { await requireOwner(ctx); return await wsRpc("ws_journal_post", { p_v: args?.[0] || {}, p_by: ur.name }); } // v64 Admin
       case "wsJournalCancel": { await requireOwner(ctx); return await wsRpc("ws_journal_cancel", { p_jno: S(args?.[0]), p_by: ur.name }); }
       case "wsPartyDelete": return await wsRpc("ws_party_delete", { p_code: S(args?.[0]), p_by: ur.name });
