@@ -744,7 +744,7 @@ const opRows=rows.filter(r=>r.vtype==="OPENING");
 const open=opRows.reduce((a,r)=>a+num(r.qty),0);
 const mv=rows.filter(r=>r.vtype!=="OPENING");
 window._wsLedgerOpen=open;
-const opLines=opRows.map(r=>`<tr class="click" style="background:#F3F6FB;color:var(--mut);font-size:.8rem" onclick="wsViewVoucher('${r.vno}')"><td>${fmtDate(r.vdate)}</td><td>${esc(r.vno)}</td><td>${/^Batch split/.test(r.notes||"")?"⇄ Batch split":"Opening stock"}</td><td>${esc(wsWhName(r.warehouse_code))} · ${esc(r.batch||"—")}</td><td class="r">${q2(r.qty)}</td><td></td><td class="r">${num(r.price)?money(r.price):""}</td><td></td></tr>`).join("");
+const opLines=opRows.map(r=>`<tr class="click" style="background:#F3F6FB;color:var(--mut);font-size:.8rem" onclick="wsViewVoucher('${r.vno}')"><td>${fmtDate(r.vdate)}</td><td>${esc(r.vno)}</td><td>${/^Batch split/.test(r.notes||"")?`⇄ Batch split${isAdmin()&&num(r.qty)<0?` <button class="btn small ghost" title="Split edit karo" onclick="event.stopPropagation();wsBatchSplitForm('${code}','${r.vno}')">✎</button>`:""}`:"Opening stock"}</td><td>${esc(wsWhName(r.warehouse_code))} · ${esc(r.batch||"—")}</td><td class="r">${q2(r.qty)}</td><td></td><td class="r">${num(r.price)?money(r.price):""}</td><td></td></tr>`).join("");
 let bal=open, tIn=0, tOut=0;
 const lines=mv.map(r=>{
 const inn=num(r.delta)>0? num(r.delta):0, out=num(r.delta)<0? -num(r.delta):0;
@@ -767,15 +767,22 @@ return `<button class="btn small ghost" onclick="window._wsStItem='';window._wsL
 ${batches.length? `<div style="font-size:1rem;font-weight:700;margin-bottom:.6rem;line-height:1.7"><span class="muted" style="font-size:.78rem;font-weight:600">BATCHWISE STOCK:</span> ${batches.map(b=>`<span style="display:inline-block;background:var(--line);border-radius:6px;padding:.1rem .5rem;margin:.1rem .2rem 0 0">${esc(wsWhName(b.warehouse_code))} · ${esc(b.batch||"(no batch)")} = <span style="font-size:1.1rem">${q2(b.qty)}</span></span>`).join(" ")}</div>`:""}
 ${body}</div>`;
 }
-function wsBatchSplitForm(code){ // v66: Admin — existing stock ko batchwise todna
+function wsBatchSplitForm(code, editVno){ // v66: Admin — existing stock ko batchwise todna · v68: edit
 const it=wsItemByCode(code)||{};
-const lines=((WS&&WS.stock)||[]).filter(s=>s.item_code===code && num(s.qty)>0);
+const ov=editVno? ((WS&&WS.vouchers)||[]).find(v=>v.vno===editVno) : null;
+if(editVno && !ov) return toast("Split voucher load nahi hua — refresh karke try karo.");
+const from=ov? (ov.items||[]).find(i=>num(i.qty)<0) : null;
+// stock lines: edit mein purane split ko undo karke dikhao (from batch mein wapas jod do)
+let lines=((WS&&WS.stock)||[]).map(s=>Object.assign({},s)).filter(s=>s.item_code===code);
+if(ov){ (ov.items||[]).forEach(i=>{ const l=lines.find(s=>s.warehouse_code===i.warehouse_code && (s.batch||"")===(i.batch||"")); if(l) l.qty=num(l.qty)-num(i.qty); else lines.push({item_code:code,warehouse_code:i.warehouse_code,batch:i.batch||"",qty:-num(i.qty)}); }); }
+lines=lines.filter(s=>num(s.qty)>0);
 if(!lines.length) return toast("Is item ka stock nahi hai.");
-window._wsBS={code, rows:[{batch:"",qty:""},{batch:"",qty:""}]};
-const opts=lines.map((l,i)=>`<option value="${i}">${esc(wsWhName(l.warehouse_code))} · ${esc(l.batch||"(no batch)")} — ${q2(l.qty)}</option>`).join("");
+window._wsBS={code, edit:editVno||"", rows: ov? (ov.items||[]).filter(i=>num(i.qty)>0).map(i=>({batch:i.batch,qty:String(num(i.qty))})) : [{batch:"",qty:""},{batch:"",qty:""}]};
+let selIdx=0; if(from){ const k=lines.findIndex(s=>s.warehouse_code===from.warehouse_code && (s.batch||"")===(from.batch||"")); if(k>=0) selIdx=k; }
+const opts=lines.map((l,i)=>`<option value="${i}" ${i===selIdx?'selected':''}>${esc(wsWhName(l.warehouse_code))} · ${esc(l.batch||"(no batch)")} — ${q2(l.qty)}</option>`).join("");
 window._wsBSLines=lines;
-openModal("⇄ Batch split — "+(it.name||code), `<div class="muted" style="font-size:.78rem">Jis line se stock todna hai usko chuno, fir nayi batches aur unki qty likho. Total chuni hui line ke stock se zyada nahi ho sakta; jo bache wo usi purani batch mein rahega.</div>
-<div class="form-grid" style="margin-top:.5rem"><div class="full"><label>Kahan se (WH · batch — stock)</label><select id="wsbs-from" onchange="wsBatchSplitDraw()">${opts}</select></div></div>
+openModal((ov?"✎ Batch split edit "+editVno:"⇄ Batch split")+" — "+(it.name||code), `<div class="muted" style="font-size:.78rem">${ov?"Purana split cancel hoke naya banega — stock dobara purani batch se tootega. Agar nayi batch se sale ho chuki hai to utni qty se kam nahi kar sakte.":"Jis line se stock todna hai usko chuno, fir nayi batches aur unki qty likho. Total chuni hui line ke stock se zyada nahi ho sakta; jo bache wo usi purani batch mein rahega."}</div>
+<div class="form-grid" style="margin-top:.5rem"><div class="full"><label>Kahan se (WH · batch — stock)</label><select id="wsbs-from" onchange="wsBatchSplitDraw()" ${ov?'disabled':''}>${opts}</select></div></div>
 <div id="wsbs-rows"></div>
 <div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button class="btn ghost small" onclick="window._wsBS.rows.push({batch:'',qty:''});wsBatchSplitDraw()">＋ Batch</button><span id="wsbs-sum" class="muted" style="align-self:center"></span></div>
 <div style="margin-top:.8rem"><button class="btn" onclick="wsBatchSplitSave()">Save split</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
@@ -796,7 +803,7 @@ if(!splits.length) return toast("Kam se kam ek batch likho.");
 for(const r of splits){ if(!r.batch) return toast("Batch naam khali hai."); if(!(r.qty>0)) return toast("Batch "+r.batch+" ki qty likho."); if(r.batch===(L.batch||"")) return toast("Nayi batch purani jaisi nahi ho sakti."); }
 const tot=splits.reduce((a,r)=>a+r.qty,0); if(tot>num(L.qty)+0.0001) return toast("Total "+q2(tot)+" stock "+q2(L.qty)+" se zyada hai.");
 busy(true,"Saving…");
-try{ const r=await gsRun("wsBatchSplit",[{item_code:B.code, warehouse_code:L.warehouse_code, from_batch:L.batch||"", splits}]); busy(false); closeModal(); toast(r.vno+" ✓ "+q2(r.moved)+" split"); window.WS=null; window._wsLedgerFor=""; await wsLoad(true); render(); }
+try{ const r=await gsRun("wsBatchSplit",[{item_code:B.code, warehouse_code:L.warehouse_code, from_batch:L.batch||"", splits, replace_vno:B.edit||""}]); busy(false); closeModal(); toast(r.vno+" ✓ "+q2(r.moved)+" split"); window.WS=null; window._wsLedgerFor=""; await wsLoad(true); render(); }
 catch(e){ busy(false); toast(e.message); }
 }
 function wsOpenOpening(){
@@ -1260,5 +1267,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v17 — purchase batch picker";
+window._WS_BUILD="WS v18 — batch split edit";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
