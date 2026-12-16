@@ -91,7 +91,7 @@ window._saveLocks={};
 function saveOnce(key){ const now=Date.now(); if(window._saveLocks[key] && now-window._saveLocks[key]<8000) return false; window._saveLocks[key]=now; return true; }
 function saveDone(key){ delete window._saveLocks[key]; }
 function openModal(title, html){ $("modal-title").textContent=title; $("modal-body").innerHTML=html; $("modal-scrim").classList.add("on"); }
-function closeModal(){ $("modal-scrim").classList.remove("on"); }
+function closeModal(){ $("modal-scrim").classList.remove("on"); try{ $("modal").style.maxWidth=""; }catch(e){} }
 function toggleSidebar(on){ $("sidebar").classList.toggle("open", on); $("scrim").classList.toggle("on", on); }
 
 

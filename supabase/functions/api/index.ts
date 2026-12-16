@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v18 — Supabase (opening set, approvals tab)";
+const SERVER_BUILD = "srv sb-v19 — Supabase (journal, party delete)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -224,7 +224,7 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
 }
 // ---- v57: wholesale rights (per-user row, warna role defaults) ----
 const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights"];
-const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit"]; // v58.1: granular
+const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit","party.del"]; // v58.1: granular
 function wsHasRight(rights: string[], key: string): boolean { const [k] = key.split("."); return rights.includes(key) || rights.includes(k); } // purana "item" = sab
 function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   const r = S(role);
@@ -243,7 +243,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters",
+  wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -269,6 +269,7 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if (fn === "wsMasterSave") { const k = S(args?.[0]); const isEdit = !!S((args?.[1] as Record<string, unknown>)?.code); const need2 = k + (isEdit ? ".edit" : ".add"); if (!wsHasRight(perms.rights, need2)) throw new Error("Master right nahi hai: " + need2); }
   if (fn === "wsItemDelete" && !wsHasRight(perms.rights, "item.del")) throw new Error("Item delete ka right nahi hai");
   if (fn === "wsCatDelete" && !wsHasRight(perms.rights, "cat.del")) throw new Error("Category delete ka right nahi hai");
+  if (fn === "wsPartyDelete" && !wsHasRight(perms.rights, "party.del")) throw new Error("Party delete ka right nahi hai");
   if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
   if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
   if (fn === "wsMasterSave" && S(args?.[0]) === "party" && (args?.[1] as Record<string, unknown>)?.opening_balance !== undefined) { const o = args?.[1] as Record<string, unknown>; if (S(o.code)) delete o.opening_balance; } // v61: opening balance sirf Admin badle (naya party add par allowed)
@@ -1078,6 +1079,9 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsLists": return await wsRpc("ws_lists", {}); // v50: vehicles / salary people
       case "wsPartyOpening": { await requireOwner(ctx); return await wsRpc("ws_party_opening_set", { p_code: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name, p_note: S(args?.[2]) }); } // v61
+      case "wsJournal": { await requireOwner(ctx); return await wsRpc("ws_journal_post", { p_v: args?.[0] || {}, p_by: ur.name }); } // v64 Admin
+      case "wsJournalCancel": { await requireOwner(ctx); return await wsRpc("ws_journal_cancel", { p_jno: S(args?.[0]), p_by: ur.name }); }
+      case "wsPartyDelete": return await wsRpc("ws_party_delete", { p_code: S(args?.[0]), p_by: ur.name });
       case "wsSoTag": return await wsRpc("ws_set_so_tag", { p_vno: S(args?.[0]), p_tag: S(args?.[1]), p_by: ur.name }); // v56
       case "wsItemDelete": return await wsRpc("ws_item_delete", { p_code: S(args?.[0]), p_by: ur.name }); // v55
       case "wsCatDelete": return await wsRpc("ws_category_delete", { p_code: S(args?.[0]), p_by: ur.name });

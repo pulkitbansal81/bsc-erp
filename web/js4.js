@@ -111,7 +111,7 @@ ${sec('items','📦 Item Master ('+wsItems().length+')',(wsRight("item.add")?'<b
 ${wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())).slice(0,100).map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${isAdmin()?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${wsRight("item.edit")?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`)}
 ${sec('parties','👥 Party Master ('+wsParties().length+')',wsRight("party.add")?'<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>':'',`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
-${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')" ${wsRight("party.edit")?"":'style="display:none"'}>✎</button></td></tr>`).join("")}
+${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')" ${wsRight("party.edit")?"":'style="display:none"'}>✎</button>${wsRight("party.del")?`<button class="btn small danger ghost" title="Delete (sirf agar koi entry nahi)" onclick="wsDelParty('${p.code}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`)}`;
 }
 function wsEditCat(code){
@@ -129,6 +129,8 @@ openModal(code?"Edit Warehouse":"Naya Warehouse", `
 /* v55: delete (sirf unused) + Excel se prices */
 async function wsDelItem(code){ const i=wsItemByCode(code)||{}; if(!confirm('"'+(i.name||code)+'" delete karna hai?\n(Agar kahin use hua hai — voucher/PO/estimate — to delete nahi hoga.)')) return;
 busy(true,"…"); try{ await gsRun("wsItemDelete",[code]); busy(false); toast("Item deleted ✓"); wsReload(); }catch(e){ busy(false); alert(e.message); } }
+async function wsDelParty(code){ const p=wsPartyByCode(code)||{}; if(!confirm('Party "'+(p.name||code)+'" delete karni hai?\n(Koi voucher/payment/opening ho to delete nahi hogi.)')) return;
+busy(true,"…"); try{ await gsRun("wsPartyDelete",[code]); busy(false); toast("Party deleted ✓"); wsReload(); }catch(e){ busy(false); alert(e.message); } }
 async function wsDelCat(code){ const c=wsCats().find(x=>x.code===code)||{}; if(!confirm('Category "'+(c.name||code)+'" delete karni hai?')) return;
 busy(true,"…"); try{ await gsRun("wsCatDelete",[code]); busy(false); toast("Category deleted ✓"); wsReload(); }catch(e){ busy(false); alert(e.message); } }
 async function wsPriceXlsDownload(){
@@ -240,6 +242,7 @@ window._wsRows = hold? (hold.items||[]).map(i=>({item_code:i.item_code, warehous
 window._wsVT=T; window._wsHold=(hold&&!editing)? hold.vno:""; window._wsEditVno= editing? hold.vno : "";
 const party=hold? hold.party_code : "";
 const ttl=(T==="PURCHASE"?"Purchase Voucher":T==="SALE"?"Sale Voucher":T==="HOLD"?"Sales Order":"Sale Return");
+try{ $("modal").style.maxWidth="1100px"; }catch(e){} // v64: voucher form bada box
 openModal(editing? "✎ Edit "+hold.vno+" — "+ttl : (hold&&!opts.prefill?"Sales Order → ":"")+(opts.prefill?"📥 PO → ":"")+ttl, `
 <div class="form-grid">
 <div><label>${isP?"Supplier":"Dealer"} <span class="req">*</span> <span class="muted" style="text-transform:none">(type karo)</span></label>
@@ -386,6 +389,7 @@ if(window._wsVT==="HOLD"&&window._wsTab==="sale") window._wsTab="sorder";
 try{ alog("ws_voucher", res.vno); }catch(_e){}
 window.WS=null; await wsLoad(); // pehle fresh data, phir print offer (warna naya voucher print mein nahi milta)
 // v46: auto-print popup band — print button se hi print
+if(window._wsBackLedger){ const c=window._wsBackLedger; window._wsBackLedger=null; window._wsTab="ledger"; render(); setTimeout(()=>wsShowLedger(c),50); } // v64: ledger se aaye the → wapas wahi ledger
 if(window._trPVctx && window.trCloseForm){ const c=window._trPVctx; window._trPVctx=null; window._trPV=window._trPV||{}; (window._trPV[c.tno]=window._trPV[c.tno]||{})[c.code]=res.vno; window._wsTab="trips"; render(); trCloseForm(c.tno); } // v53: FMS-2 step 7
 }catch(e){ busy(false); toast(e.message); }
 saveDone("wsv");
@@ -769,6 +773,7 @@ const dir=($("wsp-dir")||{}).value||"IN";
 const src=($("wsp-src")||{}).value||"Cash";
 const box=$("wsp-extra"); if(!box) return;
 wsPayDateBounds();
+const srcEl=$("wsp-src"); if(srcEl){ srcEl.disabled = (dir==="REBATE"); if(dir==="REBATE") srcEl.value="Cash"; } // v64: rebate mein source ka matlab nahi
 if(dir==="REBATE"){ box.innerHTML=`<div class="full"><label>Rebate reason <span class="req">*</span></label><input id="wsp-notes" placeholder="kis karan rebate — slip/ledger mein dikhega"></div>`; return; }
 let h="";
 if(src==="Cheque") h=`<div><label>Cheque no. <span class="req">*</span></label><input id="wsp-chqno"></div>
@@ -949,7 +954,7 @@ async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,
 
 /* ============================ RIGHTS (v57, Admin) ============================ */
 const WS_TAB_LABELS={approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
-const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"]]; const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"]];
+const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"]]; // party.del bhi (v64) const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"]];
 window._wsRL2=null;
 async function wsRightsLoad(force){ if(window._wsRL2 && !force) return; try{ window._wsRL2=await gsRun("wsPermsList",[]); }catch(e){ window._wsRL2={users:[],saved:{},tabs:[],rights:[],err:e.message}; } render(); }
 function wsRights(){
@@ -1099,6 +1104,23 @@ ${FTABS.map(x=>`<button class="btn small ${f===x[0]?'':'ghost'}" onclick="window
 ${parties.map(p=>{const b=wsBal(p.code); return `<tr class="click" onclick="wsShowLedger('${p.code}')"><td><b>${esc(p.name)}</b> <span class="muted">${esc(p.code)}</span></td><td>${esc(p.ptype)}</td><td class="r" style="color:${b>0?'var(--bad)':b<0?'var(--ok)':''}"><b>${money(Math.abs(b))} ${b>0?'DR':b<0?'CR':''}</b></td></tr>`;}).join("")||'<tr><td colspan="3" class="muted">Koi party nahi.</td></tr>'}
 </table></div></div>`;
 }
+function wsJournalForm(code){ // v64: Admin misc/journal entry
+const p=wsPartyByCode(code)||{};
+openModal("＋ Misc entry — "+(p.name||code), `<div class="muted" style="font-size:.78rem">Bina voucher ke ledger entry — jaise breakage recovery, round-off, purana balance adjust. Sirf Admin.</div>
+<div class="form-grid" style="margin-top:.5rem">
+<div><label>Date</label><input type="date" id="wsj-date" value="${todayStr()}"></div>
+<div><label>Type</label><select id="wsj-dir"><option value="DR">Dealer se LENA (+ Debit)</option><option value="CR">Dealer ko DENA (− Credit)</option></select></div>
+<div><label>Amount ₹ <span class="req">*</span></label><input type="number" id="wsj-amt"></div>
+<div class="full"><label>Narration <span class="req">*</span></label><input id="wsj-notes" placeholder="kis liye — ledger mein dikhega"></div></div>
+<div style="margin-top:.8rem"><button class="btn" onclick="wsJournalSave('${code}')">Save</button> <button class="btn ghost" onclick="closeModal();wsShowLedger('${code}')">✖</button></div>`);
+}
+async function wsJournalSave(code){
+const amt=num($("wsj-amt").value), notes=String($("wsj-notes").value||"").trim(); if(!(amt>0)) return toast("Amount likho."); if(!notes) return toast("Narration likho.");
+busy(true,"Saving…");
+try{ const r=await gsRun("wsJournal",[{party_code:code, jdate:$("wsj-date").value, amount:amt, direction:$("wsj-dir").value, notes}]); busy(false); closeModal(); toast(r.jno+" ✓"); window.WS=null; await wsLoad(true); wsShowLedger(code); }
+catch(e){ busy(false); toast(e.message); }
+}
+async function wsJournalCancel(jno, code){ if(!confirm(jno+" cancel karni hai?")) return; busy(true,"…"); try{ await gsRun("wsJournalCancel",[jno]); busy(false); toast("Cancelled"); window.WS=null; await wsLoad(true); wsShowLedger(code); }catch(e){ busy(false); toast(e.message); } }
 async function wsOpeningEdit(code){ // v61: Admin — opening balance change
 const p=wsPartyByCode(code)||{}; const v=prompt(p.name+" ka naya opening balance (lena + / dena −):", String(num(p.opening_balance)));
 if(v===null) return; const amt=num(v); const note=prompt("Reason (optional):")||"";
@@ -1113,13 +1135,13 @@ try{
 const rows=await gsRun("wsPartyLedger",[code]); busy(false);
 const p=wsPartyByCode(code)||{};
 let run=num(p.opening_balance);
-const kindLabel=(r)=>{ const k=String(r.kind||""); return k==="SALE"?"Sale":k==="SRETURN"?"Sale Return":k==="PURCHASE"?"Purchase":k==="IN"?"Receipt":k==="OUT"?"Payment":k==="REBATE"?"Rebate":k; };
-const refLink=(r)=>{ const ref=String(r.ref||""); return /^(SV|SR|PV|HO|OP)/.test(ref)? `<a href="javascript:void 0" onclick="wsViewVoucher('${esc(ref)}')"><b>${esc(ref)}</b></a>` : `<b>${esc(ref)}</b>`; };
+const kindLabel=(r)=>{ const k=String(r.kind||""); return k==="SALE"?"Sale":k==="SRETURN"?"Sale Return":k==="PURCHASE"?"Purchase":k==="IN"||k==="RECEIPT"?"Receipt":k==="OUT"||k==="PAYMENT"?"Payment":k==="REBATE"?"Rebate":k==="JOURNAL"?"Misc entry":k; };
+const refLink=(r)=>{ const ref=String(r.ref||""); return /^(SV|SR|PV|HO|OP)/.test(ref)? `<a href="javascript:void 0" onclick="window._wsBackLedger='${esc(code)}';wsViewVoucher('${esc(ref)}')"><b>${esc(ref)}</b></a>` : `<b>${esc(ref)}</b>`; }; // v64: voucher edit ke baad wapas isi ledger par
 let tDr=0, tCr=0;
-const body=`<div class="rowline" style="margin-top:.6rem;font-size:1rem"><span>Opening balance</span><b>${money(run)} ${isAdmin()?`<button class="btn small ghost" title="Opening balance badlo (Admin)" onclick="wsOpeningEdit('${code}')">✎</button>`:""}</b></div>
+const body=`<div class="rowline" style="margin-top:.6rem;font-size:1rem"><span>Opening balance</span><b>${money(run)} ${isAdmin()?`<button class="btn small ghost" title="Opening balance badlo (Admin)" onclick="wsOpeningEdit('${code}')">✎</button> <button class="btn small dark" title="Misc / journal entry (Admin)" onclick="wsJournalForm('${code}')">＋ Misc entry</button>`:""}</b></div>
 <div class="tbl-wrap"><table><tr><th>Date</th><th>Voucher No</th><th>Type</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th><th></th></tr>
 ${rows.map(r=>{ const pa=r.check_status && r.check_status!=="Approved"; const d=num(r.delta); run+=d; const dr= d>0? d : (pa && (r.kind==="SALE"||r.kind==="PURCHASE")? 0 : 0); const cr= d<0? -d : 0; if(!pa){ tDr+=dr; tCr+=cr; }
-return `<tr style="${pa?'opacity:.7':''}"><td>${fmtDate(r.d)}</td><td>${refLink(r)}</td><td>${esc(kindLabel(r))}${r.source?' <span class="muted">· '+esc(r.source)+'</span>':''}${pa?' <span class="pill p-warn" style="font-size:.62rem">approval pending · '+money(r.amt)+'</span>':''}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">Koi entry nahi.</td></tr>'}
+return `<tr style="${pa?'opacity:.7':''}"><td>${fmtDate(r.d)}</td><td>${refLink(r)}</td><td>${esc(kindLabel(r))}${r.source?' <span class="muted">· '+esc(r.source)+'</span>':''}${r.kind==="JOURNAL"&&r.notes?' <span class="muted">· '+esc(r.notes)+'</span>':''}${pa?' <span class="pill p-warn" style="font-size:.62rem">approval pending · '+money(r.amt)+'</span>':''}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}${/^JV/.test(String(r.ref||""))&&isAdmin()?`<button class="btn small danger ghost" title="Entry cancel" onclick="wsJournalCancel('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">Koi entry nahi.</td></tr>'}
 <tr style="border-top:2px solid var(--brand)"><td colspan="3" class="r"><b>TOTAL</b></td><td class="r"><b>${money(tDr)}</b></td><td class="r"><b>${money(tCr)}</b></td><td class="r"><b>${money(run)}</b></td><td></td></tr>
 <tr><td colspan="5" class="r"><b>CLOSING ${run>=0?"(lena)":"(dena)"}</b></td><td class="r"><b>${money(Math.abs(run))}</b></td><td></td></tr></table></div>`;
 const el=$("wsl-out"); if(el){ el.innerHTML=`<div class="card"><div class="section-h"><h3>📒 ${esc(p.name||code)} <span class="muted">${esc(code)}</span></h3><div class="ln"></div><button class="btn small ghost" onclick="$('wsl-out').innerHTML='';window.scrollTo(0,0)">✖ close</button></div>${body}</div>`; try{window.scrollTo(0,0);}catch(e){} } else openModal("Ledger — "+(p.name||code), body);
@@ -1187,5 +1209,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v13 — discount %";
+window._WS_BUILD="WS v14 — journal, party delete, wide forms";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
