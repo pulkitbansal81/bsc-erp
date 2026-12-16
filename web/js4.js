@@ -455,7 +455,7 @@ if(window._wsS.mode==="edit") return wsSaleForm();
 if(!list.length) return `<div class="card empty">Abhi koi Sale voucher nahi.<br><br><button class="btn" onclick="wsSaleEditStart(null);render()">＋ ADD — pehla Sale Voucher</button></div>`;
 if(window._wsS.mode!=="sheet"){ // v43: pehle date-range LIST
 const fl=list.filter(v=>wsInRange(v,"_wsSaleF"));
-return `<div class="card"><div class="section-h"><h3>🧾 Sale Bills</h3><div class="ln"></div><button class="btn" onclick="wsSaleEditStart(null);render()">＋ ADD</button></div>
+return `<div class="card"><div class="section-h"><h3>🧾 Sale Bills</h3><div class="ln"></div><button class="btn ghost" onclick="wsPrintSaleList()">🖨 Print list</button> <button class="btn" onclick="wsSaleEditStart(null);render()">＋ ADD</button></div>
 ${wsDateFilterBar("_wsSaleF")}
 <div class="tbl-wrap"><table><tr><th>V.No</th><th>Date</th><th>Party</th><th class="r">Qty</th><th class="r">G.Total</th><th>Status</th></tr>
 ${fl.map(v=>{let tq=0;(v.items||[]).forEach(i=>tq+=num(i.qty)); return `<tr class="click ${v.status==='Cancelled'?'muted':''}" onclick="window._wsS={mode:'sheet',idx:${0}+wsVouchers('SALE').indexOf(wsVouchers('SALE').find(x=>x.vno==='${v.vno}'))};render()"><td><b>${esc(v.vno)}</b><div class="muted" style="font-size:.68rem">👤 ${esc(v.created_by||"")}</div></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}</td><td class="r">${tq}</td><td class="r"><b>${money(v.grand_total)}</b></td><td>${esc(v.status)}</td></tr>`;}).join("")||'<tr><td colspan="6" class="muted">Is range mein koi bill nahi.</td></tr>'}
@@ -467,10 +467,11 @@ const v=list[window._wsS.idx];
 const p=wsPartyByCode(v.party_code)||{};
 const bal=wsBal(v.party_code);
 let tq=0; (v.items||[]).forEach(i=>tq+=num(i.qty));
-return `<div class="card" style="max-width:980px">
-<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4rem;border-bottom:2px solid var(--brand);padding-bottom:.5rem;margin-bottom:.6rem">
-<div><span class="muted">Sno.</span> <b>${list.length-window._wsS.idx}</b> / ${list.length} &nbsp; <span class="muted">V.No</span> <b style="font-size:1.2rem">${esc(v.vno)}</b> ${v.status==="Cancelled"?'<span class="pill p-bad">CANCELLED</span>':''}</div>
-<div><span class="muted">Date</span> <b>${fmtDate(v.vdate)}</b></div>
+return `<div class="card" style="max-width:980px;padding-top:0">
+<div style="position:sticky;top:0;z-index:5;background:#fff;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.4rem;border-bottom:2px solid var(--brand);padding:.7rem 0 .5rem;margin-bottom:.6rem">
+<div style="display:flex;align-items:center;gap:.35rem"><button class="btn ghost" style="min-width:5.6rem" ${window._wsS.idx>=list.length-1?'disabled':''} onclick="window._wsS.idx++;render();window.scrollTo(0,0)">◀ BACK</button><button class="btn ghost" style="min-width:5.6rem" ${window._wsS.idx<=0?'disabled':''} onclick="window._wsS.idx--;render();window.scrollTo(0,0)">NEXT ▶</button>
+<span style="margin-left:.4rem"><span class="muted">Sno.</span> <b>${list.length-window._wsS.idx}</b> / ${list.length}</span></div>
+<div><span class="muted">V.No</span> <b style="font-size:1.2rem">${esc(v.vno)}</b> ${v.status==="Cancelled"?'<span class="pill p-bad">CANCELLED</span>':''} &nbsp; <span class="muted">Date</span> <b>${fmtDate(v.vdate)}</b></div>
 </div>
 <div class="rowline"><span>Party (${esc(v.party_code)})</span><b>${esc(v.party_name)} · ${esc(p.phone||"")}</b></div>
 ${wsRetailLine(v)}
@@ -492,10 +493,23 @@ ${(v.delivery_address||v.delivery_phone||v.notes)?`<div class="rowline"><span>De
 ${v.status==="Active"?`<button class="btn dark" onclick="wsSaleEditStart(wsVouchers('SALE')[window._wsS.idx]);render()">✎ EDIT</button>`:""}
 <button class="btn ghost" onclick="wsPrintVoucher('${v.vno}')">🖨 PRINT</button>
 ${v.status==="Active"&&v.dispatch_status!=="Dispatched"?`<button class="btn" style="background:var(--ok)" onclick="wsDispatchModal('${v.vno}')">🚚 Update Dispatch</button>`:""}
-<button class="btn ghost" ${window._wsS.idx>=list.length-1?'disabled':''} onclick="window._wsS.idx++;render()">← BACK</button>
-<button class="btn ghost" ${window._wsS.idx<=0?'disabled':''} onclick="window._wsS.idx--;render()">NEXT →</button>
 ${v.status==="Active"?`<button class="btn small danger ghost" style="margin-left:auto" onclick="wsCancelV('${v.vno}')">✖ Cancel voucher</button>`:""}
 </div></div>`;
+}
+function wsPrintSaleList(){ // v65: date-range sale list print
+const F=window._wsSaleF||{from:todayStr(),to:todayStr()};
+const fl=wsVouchers("SALE").filter(v=>wsInRange(v,"_wsSaleF")).slice().sort((a,b)=>String(a.vdate).localeCompare(String(b.vdate))||String(a.vno).localeCompare(String(b.vno)));
+if(!fl.length) return toast("Is range mein koi bill nahi.");
+const act=fl.filter(v=>v.status==="Active"); let tq=0, tg=0; act.forEach(v=>{ (v.items||[]).forEach(i=>tq+=num(i.qty)); tg+=num(v.grand_total); });
+const rng=F.from===F.to? fmtDate(F.from) : fmtDate(F.from)+" to "+fmtDate(F.to);
+printHTML(`<!DOCTYPE html><html><head><title>Sale Bills ${esc(rng)}</title><style>
+body{font-family:Arial,sans-serif;font-size:12px;margin:14px} h2{margin:0 0 2px} .sub{color:#555;margin-bottom:8px}
+table{width:100%;border-collapse:collapse} td,th{border:1px solid #999;padding:4px 6px;text-align:left} th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.r{text-align:right;white-space:nowrap} .c{color:#999;text-decoration:line-through} .tot td{font-weight:bold;border-top:2px solid #0B1D33}</style></head><body>
+<h2>Bansal Sales Corporation — Sale Bills</h2><div class="sub">${esc(rng)} · ${act.length} bills${fl.length-act.length?` (${fl.length-act.length} cancelled)`:""} · printed ${fmtDate(todayStr())}</div>
+<table><tr><th>#</th><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th class="r">Qty</th><th class="r">G.Total</th><th>Dispatch</th><th>By</th></tr>
+${fl.map((v,i)=>{ let q=0; (v.items||[]).forEach(x=>q+=num(x.qty)); const c=v.status!=="Active"; return `<tr class="${c?'c':''}"><td>${i+1}</td><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}</td><td>${(v.items||[]).length}</td><td class="r">${q2(q)}</td><td class="r">${money(v.grand_total)}</td><td>${c?"Cancelled":esc(v.dispatch_status||"Pending")}</td><td>${esc(v.created_by||"")}</td></tr>`; }).join("")}
+<tr class="tot"><td colspan="5">TOTAL (${act.length} active bills)</td><td class="r">${q2(tq)}</td><td class="r">${money(tg)}</td><td colspan="2"></td></tr></table></body></html>`);
 }
 function wsSaleForm(){
 const editing=window._wsEditVno, fromHold=window._wsHold;
@@ -725,8 +739,11 @@ const batches=((WS&&WS.stock)||[]).filter(s=>s.item_code===code && num(s.qty)!==
 let body;
 if(!rows) body='<div class="card empty">Ledger load ho raha hai…</div>';
 else{
-const open=rows.filter(r=>r.vtype==="OPENING").reduce((a,r)=>a+num(r.qty),0);
+const opRows=rows.filter(r=>r.vtype==="OPENING");
+const open=opRows.reduce((a,r)=>a+num(r.qty),0);
 const mv=rows.filter(r=>r.vtype!=="OPENING");
+window._wsLedgerOpen=open;
+const opLines=opRows.map(r=>`<tr class="click" style="background:#F3F6FB;color:var(--mut);font-size:.8rem" onclick="wsViewVoucher('${r.vno}')"><td>${fmtDate(r.vdate)}</td><td>${esc(r.vno)}</td><td>Opening stock</td><td>${esc(wsWhName(r.warehouse_code))} · ${esc(r.batch||"—")}</td><td class="r">${q2(r.qty)}</td><td></td><td class="r">${num(r.price)?money(r.price):""}</td><td></td></tr>`).join("");
 let bal=open, tIn=0, tOut=0;
 const lines=mv.map(r=>{
 const inn=num(r.delta)>0? num(r.delta):0, out=num(r.delta)<0? -num(r.delta):0;
@@ -734,7 +751,8 @@ tIn+=inn; tOut+=out; bal+=num(r.delta);
 return `<tr class="click" onclick="wsViewVoucher('${r.vno}')" style="${r.vtype==='HOLD'?'background:#FFF3BF':''}"><td>${fmtDate(r.vdate)}</td><td>${esc(r.vno)}${r.vtype==='HOLD'?' <span class="pill p-warn" style="font-size:.6rem">HOLD</span>':''}</td><td>${esc(r.party_name||r.vtype)}</td><td class="muted">${esc(wsWhName(r.warehouse_code))} · ${esc(r.batch||"—")}</td><td class="r">${inn?q2(inn):""}</td><td class="r">${out?q2(out):""}</td><td class="r">${num(r.price)?money(r.price):""}</td><td class="r"><b>${q2(bal)}</b></td></tr>`;
 }).join("");
 body=`<div class="tbl-wrap"><table><tr><th>Date</th><th>Voucher</th><th>Party Name</th><th>WH · Batch</th><th class="r">Purc Qnty</th><th class="r">Sale Qnty</th><th class="r">Rate</th><th class="r">Balance</th></tr>
-<tr style="background:var(--brand);color:#fff"><td colspan="4"><b>Opening Balance B/f</b></td><td class="r"><b>${open?q2(open):""}</b></td><td></td><td></td><td class="r"><b>${q2(open)}</b></td></tr>
+${opLines}
+<tr style="background:var(--brand);color:#fff"><td colspan="4"><b>Opening Stock B/f</b></td><td class="r"><b>${q2(open)}</b></td><td></td><td></td><td class="r"><b>${q2(open)}</b></td></tr>
 ${lines}
 <tr style="border-top:2px solid var(--brand)"><td colspan="4"><b>TOTAL</b></td><td class="r"><b>${q2(tIn+open)}</b></td><td class="r"><b>${q2(tOut)}</b></td><td></td><td class="r"><b>${q2(bal)}</b></td></tr>
 </table></div>`;
@@ -743,7 +761,7 @@ return `<button class="btn small ghost" onclick="window._wsStItem='';window._wsL
 <div class="card" style="margin-top:.5rem">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;border-bottom:2px solid var(--brand);padding-bottom:.4rem;margin-bottom:.5rem">
 <b style="color:var(--bad);font-size:1.05rem">${esc(it.name||code)}</b>
-<span class="muted">CATEGORY: <b>${esc(wsCatName(it.category_code))}</b> · ITEMCODE: <b>${esc(code)}</b> · Closing: <b>${q2(wsStockOf(code))}</b> ${window.poItemStatusBtn?poItemStatusBtn(code):""}</span>
+<span class="muted">CATEGORY: <b>${esc(wsCatName(it.category_code))}</b> · ITEMCODE: <b>${esc(code)}</b> · Opening: <b>${rows?q2(window._wsLedgerOpen||0):"…"}</b> · Closing: <b>${q2(wsStockOf(code))}</b> ${window.poItemStatusBtn?poItemStatusBtn(code):""}</span>
 </div>
 ${batches.length? `<div style="font-size:1rem;font-weight:700;margin-bottom:.6rem;line-height:1.7"><span class="muted" style="font-size:.78rem;font-weight:600">BATCHWISE STOCK:</span> ${batches.map(b=>`<span style="display:inline-block;background:var(--line);border-radius:6px;padding:.1rem .5rem;margin:.1rem .2rem 0 0">${esc(wsWhName(b.warehouse_code))} · ${esc(b.batch||"(no batch)")} = <span style="font-size:1.1rem">${q2(b.qty)}</span></span>`).join(" ")}</div>`:""}
 ${body}</div>`;
@@ -1209,5 +1227,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v14 — journal, party delete, wide forms";
+window._WS_BUILD="WS v15 — sale list print, fixed nav, opening stock";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
