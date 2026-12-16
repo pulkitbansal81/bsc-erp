@@ -85,8 +85,7 @@ ${list.map(p=>`<tr><td>${esc(p.pno)}</td><td>${fmtDate(p.pdate)}</td><td><b>${es
 <td>${p.check_status!=="Approved"?`<button class="btn small" style="background:var(--ok)" onclick="wsApprovePay('${p.pno}')">✓ Approve</button>`:`<span class="muted" style="font-size:.72rem">${esc(p.checked_by||"")}<br>${esc(String(p.checked_at||"").slice(0,16).replace("T"," "))}</span>`}</td></tr>`).join("")}
 </table></div>`:`<div class="card empty">${tab==="pending"?"Sab approved. 🎉":"Koi approved entry nahi."}</div>`}`;
 }
-async function wsApprovePay(pno){
-if(!confirm(pno+" approve karna hai? Iske baad ledger mein ginti hogi.")) return;
+async function wsApprovePay(pno){ // v61.1: bina confirm (ek click)
 busy(true,"Approving…");
 try{ await gsRun("wsPayApprove",[pno]); busy(false); toast("Approved ✓"); try{ alog("ws_pay_approve", pno); }catch(_e){} window.WS=null; await wsLoad(true); }
 catch(e){ busy(false); toast(e.message); }
