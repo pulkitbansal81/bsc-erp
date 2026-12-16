@@ -297,7 +297,8 @@ const idisp=(()=>{const it=wsItemByCode(r.item_code); return it? it.name+" ["+it
 return `<div class="item-row" style="grid-template-columns:minmax(170px,1.4fr) 100px 130px 90px 80px ${isP?'':'95px 95px'} 30px;margin-top:.35rem">
 <div class="ws-ta"><input id="wsitem-in-${i}" autocomplete="off" placeholder="Item type karo…" value="${esc(r.item_code?(wsItemByCode(r.item_code)||{}).name||'':(r._txt||''))}" style="font-size:.95rem;padding:.5rem;width:100%;box-sizing:border-box" oninput="wsItemSuggest(${i},this)" onblur="setTimeout(()=>wsSugHide('wsitem-sug-${i}'),200)"><div class="ws-sug" id="wsitem-sug-${i}"></div></div>
 <select title="Warehouse" style="padding:.5rem .3rem" onchange="window._wsRows[${i}].warehouse_code=this.value;wsRenderRows()">${wsWhs().map(w=>`<option value="${w.code}" ${r.warehouse_code===w.code?'selected':''}>${esc(w.name)}</option>`).join("")}</select>
-${isP? `<input placeholder="Batch no." style="font-size:.95rem;padding:.5rem" value="${esc(r.batch)}" oninput="window._wsRows[${i}].batch=this.value">`
+${isP? (()=>{ const ab=[...new Set(((WS&&WS.stock)||[]).filter(s=>s.item_code===r.item_code && s.batch).map(s=>s.batch))]; const bq=b=>{const x=bl.find(y=>y.batch===b); return x?" · "+q2(x.qty):"";}; // v67: purane batch dropdown + naya type karo
+return `<div class="ws-ta"><input id="wsbatch-in-${i}" list="wsbatch-dl-${i}" placeholder="Batch — purana chuno ya naya likho" autocomplete="off" style="font-size:.95rem;padding:.5rem;width:100%;box-sizing:border-box" value="${esc(r.batch)}" oninput="window._wsRows[${i}].batch=this.value" onfocus="if(!this.value){this.value='';}"><datalist id="wsbatch-dl-${i}">${ab.map(b=>`<option value="${esc(b)}">${esc(b)}${bq(b)}</option>`).join("")}</datalist></div>`; })()
 : `<select title="Batch${stock!=null?' · total '+q2(stock):''}" style="font-size:.9rem;padding:.5rem .3rem" onchange="window._wsRows[${i}].batch=this.value;wsCalc()">
 <option value="">— batch —</option>${bl.map(b=>{const val=b.batch===""?"__none":b.batch; return `<option value="${esc(val)}" ${r.batch===val?'selected':''}>${esc(b.batch||"(no batch)")} · ${q2(b.qty)}</option>`;}).join("")}${bl.some(b=>b.batch==="")?"":`<option value="__none" ${r.batch==="__none"?'selected':''}>(no batch)${bl.length?"":" · stock nahi"}</option>`}${T==="SRETURN"?`<option value="__new" ${r.batch==="__new"?'selected':''}>+ naya batch</option>`:""}</select>`}
 <input type="number" placeholder="Qty" style="font-size:1rem;padding:.5rem;font-weight:700" value="${r.qty}" oninput="window._wsRows[${i}].qty=this.value;wsCalc()">
@@ -1259,5 +1260,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v16 — batch split";
+window._WS_BUILD="WS v17 — purchase batch picker";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
