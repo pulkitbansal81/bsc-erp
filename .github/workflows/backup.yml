@@ -1,0 +1,55 @@
+# Roz raat 2:00 IST (20:30 UTC) poore Supabase database ka backup — schema + data + roles.
+# File gzip + (agar BACKUP_PASSPHRASE secret set hai to) GPG-encrypted → GitHub Actions artifact, 90 din tak.
+# Secrets: SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_REF, SUPABASE_DB_PASSWORD (deploy wale hi) + BACKUP_PASSPHRASE (naya, optional par recommended)
+# Restore: ops/backup-restore.md
+name: Nightly DB backup
+on:
+  schedule:
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - run: supabase link --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} -p "$SUPABASE_DB_PASSWORD"
+      - name: Dump
+        run: |
+          set -e
+          STAMP=$(TZ=Asia/Kolkata date +%Y-%m-%d_%H%M)
+          mkdir -p out
+          supabase db dump --linked -p "$SUPABASE_DB_PASSWORD" --role-only -f out/roles.sql
+          supabase db dump --linked -p "$SUPABASE_DB_PASSWORD" -f out/schema.sql
+          supabase db dump --linked -p "$SUPABASE_DB_PASSWORD" --data-only --use-copy -f out/data.sql
+          ls -la out
+          # row counts for the summary
+          echo "## Backup $STAMP IST" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          grep -c '^COPY\|^\\\.' out/data.sql | sed 's/^/COPY blocks: /' >> $GITHUB_STEP_SUMMARY || true
+          du -h out/*.sql >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          tar -czf "bsc-erp-$STAMP.tar.gz" -C out .
+          if [ -n "$BACKUP_PASSPHRASE" ]; then
+            gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" -o "bsc-erp-$STAMP.tar.gz.gpg" "bsc-erp-$STAMP.tar.gz"
+            rm "bsc-erp-$STAMP.tar.gz" && rm -rf out
+            echo "Encrypted (GPG AES256) ✓" >> $GITHUB_STEP_SUMMARY
+          else
+            rm -rf out
+            echo "⚠️ BACKUP_PASSPHRASE secret nahi hai — backup unencrypted hai (private repo). Secret add karo." >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "STAMP=$STAMP" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bsc-erp-db-${{ env.STAMP }}
+          path: bsc-erp-*
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0
