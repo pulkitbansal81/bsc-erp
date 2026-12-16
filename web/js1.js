@@ -74,7 +74,7 @@ const daysSince = d => Math.max(0, Math.round((new Date(todayStr()) - new Date(S
 const colLetter = i => { let s=""; i++; while(i>0){ let m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26);} return s; };
 const initials = n => (n||"?").trim().split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase();
 const photoURL = u => { if(!u) return ""; const m=String(u).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=|thumbnail\?id=)([\w-]+)/); return m ? "https://drive.google.com/thumbnail?id="+m[1]+"&sz=w400" : u; };
-const fmtDate = s => { if(!s) return "—"; const p=String(s).slice(0,10); return p; };
+const fmtDate = s => { if(!s) return "—"; const p=String(s).slice(0,10); const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(p); return m? m[3]+"/"+m[2]+"/"+m[1] : p; }; // v62: poore ERP mein dd/mm/yyyy
 const inRange = (dateStr, from, to) => { const d=String(dateStr).slice(0,10); return d>=from && d<=to; };
 function periodRange(kind){
 const now = new Date(); const to = todayStr();

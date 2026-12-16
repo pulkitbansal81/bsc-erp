@@ -408,6 +408,7 @@ ${v.vtype==="PURCHASE"?"":`<tr><td colspan="4" class="r">Items</td><td class="r"
 ${v.notes?`<div class="muted" style="margin-top:.4rem">Notes: ${esc(v.notes)}</div>`:''}
 <div class="muted" style="margin-top:.4rem">By ${esc(v.created_by)} · ${esc(String(v.created_at).slice(0,16).replace("T"," "))}</div>
 <div style="margin-top:.8rem">${v.vtype!=="PURCHASE"?`<button class="btn" onclick="wsPrintVoucher('${v.vno}')">🖨 Print</button>`:""}
+${(v.status==="Active"||v.status==="Open")&&v.vtype!=="OPENING"&&wsCan(v.vtype==="PURCHASE"?"purchase":v.vtype==="SRETURN"?"sreturn":v.vtype==="HOLD"?"sorder":"sale")?`<button class="btn dark" onclick="closeModal();${v.vtype==="SALE"?`window._wsTab='sale';wsSaleEditStart(wsVouchers('SALE').find(x=>x.vno==='${v.vno}'));render()`:`wsOpenVoucher('${v.vtype}', wsVouchers('${v.vtype}').find(x=>x.vno==='${v.vno}'), {edit:true})`}">✎ Edit</button>`:""}
 ${v.vtype==="HOLD"&&v.status==="Open"?`<button class="btn" onclick="closeModal();wsHoldToSale('${v.vno}')">→ Sale banao</button>`:""}
 ${v.status==="Active"||v.status==="Open"?`<button class="btn danger ghost" onclick="closeModal();wsCancelV('${v.vno}')">✖ Cancel</button>`:""}</div>`);
 }
@@ -1176,5 +1177,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v12 — opening edit, approvals tab";
+window._WS_BUILD="WS v12.1 — edit from voucher view";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
