@@ -60,8 +60,8 @@ if(!WS){ wsLoad(); return `<div class="card empty">Wholesale data load ho raha h
 if(!isAdmin() && !wsPerms().tabs.length) return `<div class="card empty">Wholesale module ka access nahi hai — Admin se right lo.</div>`;
 if(!wsCan(window._wsTab)){ const first=wsPerms().tabs[0]||"dash"; window._wsTab=first; }
 const t=window._wsTab;
-const MENU=[["dash","▦ Dashboard"],["masters","⚙️ Masters"],["sale","🧾 Sale"],["po","📋 Purchase Orders"+(window._PO?(" ("+poCounts().all+")"):"")],["trips","🚚 Ready to Delivery"+(window._TR?(" ("+trCounts().open+")"):"")],["purchase","📥 Purchase"],["sreturn","↩ Sale Return"],["sorder","📝 Sales Orders ("+wsVouchers("HOLD").filter(v=>v.status==="Open").length+")"],["pending","🚚 Dispatch Status ("+wsVouchers("SALE").filter(v=>v.status==="Active"&&v.dispatch_status!=="Dispatched").length+")"],["payments","💰 Payments"],["stock","🗃 Stock"],["expense","💸 Expense"],["cashbook","📒 Daily Cash Book"],["ledger","📒 Ledgers"],["cheques","🏦 Cheque Register"]];
-const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="trips"?(window.wsTrips?wsTrips():"") : t==="rights"?wsRights() : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : wsLedger();
+const MENU=[["dash","▦ Dashboard"],["masters","⚙️ Masters"],["sale","🧾 Sale"],["po","📋 Purchase Orders"+(window._PO?(" ("+poCounts().all+")"):"")],["trips","🚚 Ready to Delivery"+(window._TR?(" ("+trCounts().open+")"):"")],["purchase","📥 Purchase"],["sreturn","↩ Sale Return"],["sorder","📝 Sales Orders ("+wsVouchers("HOLD").filter(v=>v.status==="Open").length+")"],["pending","🚚 Dispatch Status ("+wsVouchers("SALE").filter(v=>v.status==="Active"&&v.dispatch_status!=="Dispatched").length+")"],["payments","💰 Payments"],["stock","🗃 Stock"],["expense","💸 Expense"],["cashbook","📒 Daily Cash Book"],["ledger","📒 Ledgers"],["cheques","🏦 Cheque Register"],["approvals","✅ Approvals"+(()=>{ const n=((WS&&WS.payments)||[]).filter(p=>p.status==="Active"&&p.check_status!=="Approved"&&!(p.source==="Cash"&&p.direction!=="REBATE")).length; return n?" ("+n+")":""; })()]];
+const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="trips"?(window.wsTrips?wsTrips():"") : t==="rights"?wsRights() : t==="approvals"?(window.wsPayCheckSection?wsPayCheckSection():"") : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : wsLedger();
 return `<style>
 .ws-sug{position:absolute;z-index:60;left:0;right:0;top:100%;background:#fff;border:1px solid #cdd;border-radius:8px;max-height:260px;overflow:auto;box-shadow:0 6px 18px #0003;display:none}
 .ws-sug-item{padding:.5rem .6rem;cursor:pointer;border-bottom:1px solid #eef;font-size:.9rem}
@@ -197,7 +197,7 @@ openModal(code?("Edit Party — "+code):"Nayi Party", `
 <div><label>Credit days <span class="req">*</span></label><input type="number" id="wsm-crd" value="${c.credit_days==null?'':c.credit_days}"></div>
 <div><label>Credit limit ₹ <span class="req">*</span></label><input type="number" id="wsm-crl" value="${c.credit_limit==null?'':c.credit_limit}"></div>
 </div></div>
-<div><label>Opening balance ₹ (lena + / dena −)</label><input type="number" id="wsm-ob" value="${c.opening_balance==null?0:c.opening_balance}"></div>
+<div><label>Opening balance ₹ (lena + / dena −)</label><input type="number" id="wsm-ob" value="${c.opening_balance==null?0:c.opening_balance}" ${(code&&!isAdmin())?'readonly title="Sirf Admin badal sakta hai"':''}></div>
 <div><label>Status</label><select id="wsm-pst"><option ${c.status!=="Inactive"?'selected':''}>Active</option><option ${c.status==="Inactive"?'selected':''}>Inactive</option></select></div>
 </div>
 <div style="margin-top:.8rem"><button class="btn" onclick="wsSaveMaster('party','${code||''}',{name:$('wsm-name').value, phone:$('wsm-ph').value, ptype:$('wsm-ty').value, credit:$('wsm-cr').value, credit_days:$('wsm-crd')?num($('wsm-crd').value)||null:null, credit_limit:$('wsm-crl')?num($('wsm-crl').value)||null:null, price_list:$('wsm-pl').value, opening_balance:num($('wsm-ob').value)||0, status:$('wsm-pst').value})">Save</button></div>`);
@@ -938,7 +938,7 @@ saveDone("wse");
 async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,"…"); try{ await gsRun("wsExpCancel",[eno]); busy(false); wsReload(); }catch(e){ busy(false); toast(e.message); } }
 
 /* ============================ RIGHTS (v57, Admin) ============================ */
-const WS_TAB_LABELS={dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
+const WS_TAB_LABELS={approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
 const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"]]; const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"]];
 window._wsRL2=null;
 async function wsRightsLoad(force){ if(window._wsRL2 && !force) return; try{ window._wsRL2=await gsRun("wsPermsList",[]); }catch(e){ window._wsRL2={users:[],saved:{},tabs:[],rights:[],err:e.message}; } render(); }
@@ -1089,6 +1089,13 @@ ${FTABS.map(x=>`<button class="btn small ${f===x[0]?'':'ghost'}" onclick="window
 ${parties.map(p=>{const b=wsBal(p.code); return `<tr class="click" onclick="wsShowLedger('${p.code}')"><td><b>${esc(p.name)}</b> <span class="muted">${esc(p.code)}</span></td><td>${esc(p.ptype)}</td><td class="r" style="color:${b>0?'var(--bad)':b<0?'var(--ok)':''}"><b>${money(Math.abs(b))} ${b>0?'DR':b<0?'CR':''}</b></td></tr>`;}).join("")||'<tr><td colspan="3" class="muted">Koi party nahi.</td></tr>'}
 </table></div></div>`;
 }
+async function wsOpeningEdit(code){ // v61: Admin — opening balance change
+const p=wsPartyByCode(code)||{}; const v=prompt(p.name+" ka naya opening balance (lena + / dena −):", String(num(p.opening_balance)));
+if(v===null) return; const amt=num(v); const note=prompt("Reason (optional):")||"";
+busy(true,"Saving…");
+try{ await gsRun("wsPartyOpening",[code, amt, note]); busy(false); toast("Opening balance "+money(amt)+" ✓"); window.WS=null; await wsLoad(true); wsShowLedger(code); }
+catch(e){ busy(false); toast(e.message); }
+}
 async function wsShowLedger(code){
 if(!code) return;
 busy(true,"Ledger…");
@@ -1096,7 +1103,7 @@ try{
 const rows=await gsRun("wsPartyLedger",[code]); busy(false);
 const p=wsPartyByCode(code)||{};
 let run=num(p.opening_balance);
-const body=`<div class="rowline" style="margin-top:.6rem"><span>Opening balance</span><b>${money(run)}</b></div>
+const body=`<div class="rowline" style="margin-top:.6rem"><span>Opening balance</span><b>${money(run)} ${isAdmin()?`<button class="btn small ghost" title="Opening balance badlo (Admin)" onclick="wsOpeningEdit('${code}')">✎</button>`:""}</b></div>
 <div class="tbl-wrap"><table><tr><th>Date</th><th>Ref</th><th>Type</th><th class="r">Amount</th><th class="r">Balance</th><th></th></tr>
 ${rows.map(r=>{ run+=num(r.delta); const pa=r.check_status && r.check_status!=="Approved"; return `<tr style="${pa?'opacity:.75':''}"><td>${fmtDate(r.d)}</td><td>${esc(r.ref)}</td><td>${esc(r.kind)}${r.source?' · '+esc(r.source):''}${pa?' <span class="pill p-warn" style="font-size:.62rem">pending approval</span>':''}</td><td class="r" style="color:${num(r.delta)<0?'var(--ok)':num(r.delta)>0?'var(--bad)':'#999'}">${pa?'<s>'+money(r.amt)+'</s>':money(Math.abs(r.delta))+' '+(num(r.delta)<0?'−':'+')}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="6" class="muted">Koi entry nahi.</td></tr>'}
 <tr><td colspan="4" class="r"><b>CLOSING</b></td><td class="r"><b>${money(run)}</b></td><td></td></tr></table></div>`;
@@ -1164,5 +1171,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v11.1 — item unit";
+window._WS_BUILD="WS v12 — opening edit, approvals tab";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

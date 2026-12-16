@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v17 — Supabase (wsTabs at login)";
+const SERVER_BUILD = "srv sb-v18 — Supabase (opening set, approvals tab)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -223,13 +223,13 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
   throw new Error(what + " ke liye access nahi");
 }
 // ---- v57: wholesale rights (per-user row, warna role defaults) ----
-const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","rights"];
+const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights"];
 const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit"]; // v58.1: granular
 function wsHasRight(rights: string[], key: string): boolean { const [k] = key.split("."); return rights.includes(key) || rights.includes(k); } // purana "item" = sab
 function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   const r = S(role);
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
-  if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights"), rights: WS_ALL_RIGHTS.slice() };
+  if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS.slice() };
   if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
   if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","cat.add","party.add"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
@@ -271,6 +271,7 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if (fn === "wsCatDelete" && !wsHasRight(perms.rights, "cat.del")) throw new Error("Category delete ka right nahi hai");
   if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
   if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
+  if (fn === "wsMasterSave" && S(args?.[0]) === "party" && (args?.[1] as Record<string, unknown>)?.opening_balance !== undefined) { const o = args?.[1] as Record<string, unknown>; if (S(o.code)) delete o.opening_balance; } // v61: opening balance sirf Admin badle (naya party add par allowed)
   return { ...ur, perms };
 }
 async function requireAdminOrPM(ctx: Ctx): Promise<string> {
@@ -1058,7 +1059,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
     const ur = await requireWholesale(ctx, fn, (args || []) as unknown[]);
     switch (fn) {
       case "wsBootstrap": { const b = await wsBootstrap(); if (!isAdminRole(ur.role)) { b.items = (b.items as Record<string, unknown>[]).map((i) => ({ ...i, purchase_price: null })); } return { ...b, perms: ur.perms, me: ctx.u }; } // v58.3: purchase price sirf Admin
-      case "wsPermsList": { await requireOwner(ctx); const rows = await usersRows(); const users = rows.slice(1).filter((r) => S(r[1]) && !isAdminRole(S(r[4]))).map((r) => ({ name: S(r[1]), username: S(r[2]), role: S(r[4]), branch: S(r[9]), active: S(r[7] || "Active") !== "Inactive", defaults: wsRoleDefaults(S(r[4])) })); const saved = await wsRpc("ws_perms_all", {}); return { users, saved, tabs: WS_ALL_TABS.filter((t) => t !== "rights"), rights: WS_ALL_RIGHTS }; }
+      case "wsPermsList": { await requireOwner(ctx); const rows = await usersRows(); const users = rows.slice(1).filter((r) => S(r[1]) && !isAdminRole(S(r[4]))).map((r) => ({ name: S(r[1]), username: S(r[2]), role: S(r[4]), branch: S(r[9]), active: S(r[7] || "Active") !== "Inactive", defaults: wsRoleDefaults(S(r[4])) })); const saved = await wsRpc("ws_perms_all", {}); return { users, saved, tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS }; }
       case "wsPermsSet": { await requireOwner(ctx); return await wsRpc("ws_perms_set", { p_user: S(args?.[0]), p_tabs: args?.[1] || [], p_rights: args?.[2] || [], p_by: ur.name }); }
       case "wsMasterSave": return await wsMasterSave(S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ur.name);
       case "wsVoucher": { const r = await wsRpc("ws_post_voucher", { p_v: { ...(args?.[0] as Record<string, unknown>), created_by: ur.name }, p_items: args?.[1] }); return r; }
@@ -1076,6 +1077,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsCashOpening": { await requireOwner(ctx); return await wsRpc("ws_cash_set_opening", { p_date: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name }); }
       case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsLists": return await wsRpc("ws_lists", {}); // v50: vehicles / salary people
+      case "wsPartyOpening": { await requireOwner(ctx); return await wsRpc("ws_party_opening_set", { p_code: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name, p_note: S(args?.[2]) }); } // v61
       case "wsSoTag": return await wsRpc("ws_set_so_tag", { p_vno: S(args?.[0]), p_tag: S(args?.[1]), p_by: ur.name }); // v56
       case "wsItemDelete": return await wsRpc("ws_item_delete", { p_code: S(args?.[0]), p_by: ur.name }); // v55
       case "wsCatDelete": return await wsRpc("ws_category_delete", { p_code: S(args?.[0]), p_by: ur.name });
