@@ -253,6 +253,7 @@ openModal(editing? "✎ Edit "+hold.vno+" — "+ttl : (hold&&!opts.prefill?"Sale
 ${isS||T==="HOLD"? `<div class="form-grid" style="margin-top:.6rem">
 <div><label>Cartage ₹</label><input type="number" id="wsv-cart" value="${hold?num(hold.cartage):0}" oninput="wsCalc()"></div>
 <div><label>Unloading ₹</label><input type="number" id="wsv-unl" value="${hold?num(hold.unloading):0}" oninput="wsCalc()"></div>
+${T==="PURCHASE"||T==="OPENING"?"":`<div><label>Discount % <span class="muted" style="text-transform:none">(sirf items par)</span></label><input type="number" id="wsv-disc" min="0" max="100" step="0.01" placeholder="0" value="${hold&&num(hold.disc_pct)?num(hold.disc_pct):''}" oninput="wsCalc()"></div>`}
 <div class="full"><label>Delivery address</label><input id="wsv-addr" value="${esc(hold?hold.delivery_address:'')}" placeholder="khaali = pickup/counter"></div>
 <div><label>Delivery phone</label><input id="wsv-dph" value="${esc(hold?hold.delivery_phone:'')}" placeholder="default: dealer ka number"></div>
 <div><label>Notes / Comments</label><input id="wsv-notes" value="${esc(hold?hold.notes:'')}" placeholder="order ke baare mein kuch bhi"></div>
@@ -355,7 +356,10 @@ if(window._wsVT!=="PURCHASE" && r.item_code) r.price=wsPriceFor($("wsv-party")?$
 function wsCalc(){
 let t=0; window._wsRows.forEach((r,i)=>{ const a=num(r.qty)*num(r.price); t+=a; const el=$("wsv-amt"+i); if(el) el.textContent=money(a); });
 const sgn=(window._wsVT==="SRETURN")?-1:1;
-const gt=$("wsv-gt"); if(gt) gt.textContent=money(t + sgn*(num($("wsv-cart")&&$("wsv-cart").value) + num($("wsv-unl")&&$("wsv-unl").value)));
+const dp=Math.max(0,Math.min(100,num($("wsv-disc")&&$("wsv-disc").value))), da=Math.round(t*dp)/100; // v63: discount sirf items par
+const it=$("wsv-it"); if(it) it.textContent=money(t);
+const dl=$("wsv-discline"); if(dl){ dl.style.display= dp?"flex":"none"; const a=$("wsv-discamt"), pp=$("wsv-discpct"); if(a) a.textContent="−"+money(da); if(pp) pp.textContent=dp+"%"; }
+const gt=$("wsv-gt"); if(gt) gt.textContent=money(t - da + sgn*(num($("wsv-cart")&&$("wsv-cart").value) + num($("wsv-unl")&&$("wsv-unl").value)));
 }
 async function wsSaveVoucher(){
 if(!saveOnce("wsv")) return;
@@ -371,7 +375,7 @@ const shortRows=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).map(r=>{ c
 if(shortRows.length){ const msg="⚠ STOCK KAM HAI — ye item minus mein chale jayenge:\n\n"+shortRows.map(x=>x.name+": available "+x.av+", bill "+x.q).join("\n")+"\n\nPhir bhi entry karni hai?"; if(!confirm(msg)){ saveDone("wsv"); return; } } }
 const O=window._wsOthers||{};
 const v={vtype:T, vdate:$("wsv-date").value, party_code:party,
-cartage:num($("wsv-cart")&&$("wsv-cart").value), unloading:num($("wsv-unl")&&$("wsv-unl").value),
+cartage:num($("wsv-cart")&&$("wsv-cart").value), unloading:num($("wsv-unl")&&$("wsv-unl").value), disc_pct:num($("wsv-disc")&&$("wsv-disc").value),
 delivery_address:($("wsv-addr")&&$("wsv-addr").value)||O.addr||"", delivery_phone:($("wsv-dph")&&$("wsv-dph").value)||O.dph||"", driver:O.driver||"", notes:($("wsv-notes")&&$("wsv-notes").value)||O.notes||""};
 busy(true,"Saving voucher…");
 try{
@@ -403,6 +407,7 @@ ${wsRetailLine(v)}
 <table style="width:100%;margin-top:.5rem"><tr><th>Item</th><th>WH</th><th>Batch</th><th class="r">Qty</th>${v.vtype==="PURCHASE"?"":'<th class="r">Price</th><th class="r">Amount</th>'}${v.src_est?'<th class="r">Retail rate</th>':''}</tr>
 ${(v.items||[]).map(i=>`<tr><td>${esc(i.item_name)}${i.narration?'<div class="muted" style="font-size:.74rem;font-style:italic">'+esc(i.narration)+'</div>':''}</td><td>${esc(wsWhName(i.warehouse_code))}</td><td><b>${esc(i.batch||"—")}</b></td><td class="r">${i.qty}</td>${v.vtype==="PURCHASE"?"":`<td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td>`}${v.src_est?`<td class="r muted">${money(i.retail_price)}</td>`:""}</tr>`).join("")}
 ${v.vtype==="PURCHASE"?"":`<tr><td colspan="4" class="r">Items</td><td class="r" colspan="${v.src_est?3:2}"><b>${money(v.items_total)}</b></td></tr>
+${num(v.disc_pct)?`<tr><td colspan="4" class="r">Discount ${num(v.disc_pct)}%</td><td class="r" colspan="${v.src_est?3:2}">−${money(v.disc_amt)}</td></tr>`:""}
 <tr><td colspan="4" class="r">Cartage + Unloading</td><td class="r" colspan="${v.src_est?3:2}">${money(num(v.cartage)+num(v.unloading))}</td></tr>
 <tr><td colspan="4" class="r"><b>GRAND TOTAL</b></td><td class="r" colspan="${v.src_est?3:2}"><b>${money(v.grand_total)}</b></td></tr>`}</table>
 ${v.notes?`<div class="muted" style="margin-top:.4rem">Notes: ${esc(v.notes)}</div>`:''}
@@ -428,7 +433,7 @@ window._wsSRetail = v? {src_est:v.src_est||"", customer_name:v.customer_name||""
 window._wsOthers = v? {addr:v.delivery_address||"", dph:v.delivery_phone||"", driver:v.driver||"", notes:v.notes||""} : {addr:"",dph:"",driver:"",notes:""};
 window._wsSParty = v? v.party_code : "";
 window._wsSDate = v? String(v.vdate).slice(0,10) : todayStr();
-window._wsSCart = v? num(v.cartage):0; window._wsSUnl = v? num(v.unloading):0;
+window._wsSCart = v? num(v.cartage):0; window._wsSUnl = v? num(v.unloading):0; window._wsSDisc = v? num(v.disc_pct):0;
 }
 function wsSaleExit(){ window._wsS.mode="list"; window._wsEditVno=""; window._wsHold=""; window._wsOthers=null; render(); }
 function wsDayShift(d,n){ const x=new Date(d+"T00:00:00"); x.setDate(x.getDate()+n); return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0"); }
@@ -468,6 +473,7 @@ ${wsRetailLine(v)}
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item Name</th><th>Batch</th><th>WH</th><th class="r">Qnty</th><th>Per</th><th class="r">Rate</th><th class="r">Amount</th></tr>
 ${(v.items||[]).map(i=>`<tr><td>${esc(i.item_code)}</td><td><b>${esc(i.item_name)}</b>${i.narration?'<div class="muted" style="font-size:.74rem;font-style:italic">'+esc(i.narration)+'</div>':''}</td><td><b>${esc(i.batch||"—")}</b></td><td>${esc(wsWhName(i.warehouse_code))}</td><td class="r">${i.qty}</td><td>${esc(i.unit||"Box")}</td><td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td></tr>`).join("")}
 <tr><td colspan="4" class="r"><b>Total: ${(v.items||[]).length} items</b></td><td class="r"><b>${tq}</b></td><td></td><td class="r">Items</td><td class="r"><b>${money(v.items_total)}</b></td></tr>
+${num(v.disc_pct)?`<tr><td colspan="6"></td><td class="r">Discount ${num(v.disc_pct)}%</td><td class="r" style="color:var(--ok)">−${money(v.disc_amt)}</td></tr>`:""}
 ${num(v.cartage)?`<tr><td colspan="6"></td><td class="r">Cartage</td><td class="r">${money(v.cartage)}</td></tr>`:""}
 ${num(v.unloading)?`<tr><td colspan="6"></td><td class="r">Unloading</td><td class="r">${money(v.unloading)}</td></tr>`:""}
 <tr><td colspan="6"></td><td class="r" style="font-size:1rem"><b>G.Total</b></td><td class="r" style="font-size:1rem;color:var(--bad)"><b>${money(v.grand_total)}</b></td></tr>
@@ -508,8 +514,11 @@ ${wsRetailLine(window._wsSRetail)}${(fromHold&&window._wsSRetail&&window._wsSRet
 <div class="form-grid" style="margin-top:.6rem">
 <div><label>Cartage ₹</label><input type="number" id="wsv-cart" value="${num(window._wsSCart)}" oninput="wsCalc()"></div>
 <div><label>Unloading ₹</label><input type="number" id="wsv-unl" value="${num(window._wsSUnl)}" oninput="wsCalc()"></div>
+<div><label>Discount % <span class="muted" style="text-transform:none">(sirf items par)</span></label><input type="number" id="wsv-disc" min="0" max="100" step="0.01" placeholder="0" value="${num(window._wsSDisc)?num(window._wsSDisc):''}" oninput="wsCalc()"></div>
 </div>
-<div class="rowline" style="margin-top:.5rem"><span>G.TOTAL</span><b id="wsv-gt" style="font-size:1.1rem">₹0</b></div>
+<div class="rowline" style="margin-top:.5rem"><span>Items total</span><b id="wsv-it">₹0</b></div>
+<div class="rowline" id="wsv-discline" style="display:none"><span>Discount <span id="wsv-discpct"></span></span><b id="wsv-discamt" style="color:var(--ok)">−₹0</b></div>
+<div class="rowline"><span>G.TOTAL</span><b id="wsv-gt" style="font-size:1.1rem">₹0</b></div>
 <div class="toolbar" style="margin-top:.7rem;border-top:1px solid var(--line);padding-top:.6rem;flex-wrap:wrap">
 <button class="btn" onclick="wsSaveVoucher()">💾 SAVE${editing?" CHANGES":""}</button>
 ${(!editing && !fromHold)?`<button class="btn ghost" onclick="window._wsVT='HOLD';wsSaveVoucher()">📝 Save as Sales Order</button>`:""}
@@ -1149,6 +1158,7 @@ const itemRows=(v.items||[]).map(i=> withPrice
 ? `<tr><td>${esc(i.item_name)}${cust||!i.batch?"":` · <b>${esc(i.batch)}</b>`}${i.narration?`<br><i style="font-size:8px">${esc(i.narration)}</i>`:""}</td><td class="r">${i.qty} ${esc(i.unit||"Box")}</td><td class="r">${money(rate(i))}</td><td class="r">${money(num(i.qty)*rate(i))}</td></tr>`
 : `<tr><td>${esc(i.item_name)}${i.batch?` · <b>${esc(i.batch)}</b>`:""}${i.narration?`<br><i style="font-size:8px">${esc(i.narration)}</i>`:""}</td><td class="r">${i.qty} ${esc(i.unit||"Box")}</td></tr>`).join("");
 const totals= withPrice? `<tr><td colspan="3" class="r">Items total</td><td class="r">${money(itemsTotal)}</td></tr>
+${(!cust&&num(v.disc_pct))?`<tr><td colspan="3" class="r">Discount ${num(v.disc_pct)}%</td><td class="r">-${money(v.disc_amt)}</td></tr>`:""}
 ${num(v.cartage)?`<tr><td colspan="3" class="r">Cartage</td><td class="r">${money(v.cartage)}</td></tr>`:""}
 ${num(v.unloading)?`<tr><td colspan="3" class="r">Unloading</td><td class="r">${money(v.unloading)}</td></tr>`:""}
 ${disc?`<tr><td colspan="3" class="r">Discount</td><td class="r">-${money(disc)}</td></tr>`:""}
@@ -1177,5 +1187,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v12.1 — edit from voucher view";
+window._WS_BUILD="WS v13 — discount %";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
