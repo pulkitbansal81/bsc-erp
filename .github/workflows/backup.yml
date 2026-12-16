@@ -33,8 +33,9 @@ jobs:
           # row counts for the summary
           echo "## Backup $STAMP IST" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          grep -c '^COPY\|^\\\.' out/data.sql | sed 's/^/COPY blocks: /' >> $GITHUB_STEP_SUMMARY || true
-          du -h out/*.sql >> $GITHUB_STEP_SUMMARY
+          # har table ki row count (COPY block ki lines) — log + summary mein, taaki backup khali na ho ye dikhe
+          awk '/^COPY /{t=$2; n=0; f=1; next} f&&/^\\\.$/{print t": "n; f=0; next} f{n++}' out/data.sql | sort | tee -a $GITHUB_STEP_SUMMARY
+          du -h out/*.sql | tee -a $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           tar -czf "bsc-erp-$STAMP.tar.gz" -C out .
           if [ -n "$BACKUP_PASSPHRASE" ]; then
