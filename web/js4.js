@@ -705,7 +705,10 @@ const its=wsItems().filter(i=>i.category_code===c.code).sort((a,b)=>a.name.local
 if(!its.length) return;
 let sub=0;
 rows+=`<tr class="cat"><td></td><td>${esc(c.name)}</td><td></td></tr>`;
-its.forEach(i=>{ const q=wsStockOf(i.code); sub+=q; rows+=`<tr><td>${esc(i.code)}</td><td>${esc(i.name)}</td><td class="r">${f3(q)}</td></tr>`; });
+its.forEach(i=>{ const q=wsStockOf(i.code); sub+=q;
+const bl=((WS&&WS.stock)||[]).filter(s=>s.item_code===i.code && num(s.qty)!==0); const multiWh=new Set(bl.map(b=>b.warehouse_code)).size>1; // v69: batchwise
+const bt=bl.length? bl.map(b=>`${multiWh?esc(wsWhName(b.warehouse_code))+" · ":""}${esc(b.batch||"(no batch)")} = ${f3(b.qty)}`).join(" &nbsp;|&nbsp; ") : "";
+rows+=`<tr><td>${esc(i.code)}</td><td>${esc(i.name)}${bt?`<div class="bt">${bt}</div>`:""}</td><td class="r">${f3(q)}</td></tr>`; });
 grand+=sub;
 rows+=`<tr class="sub"><td></td><td></td><td class="r">${f3(sub)}</td></tr>`;
 });
@@ -719,7 +722,7 @@ table{width:100%;border-collapse:collapse} th,td{border:1px solid #333;padding:3
 th{background:#eee;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-align:center}
 td.r{text-align:right;white-space:nowrap}
 tr.cat td{font-weight:bold;font-size:11px;text-decoration:underline;padding-top:5px}
-tr.sub td{font-weight:bold}
+tr.sub td{font-weight:bold} .bt{font-size:8.5px;color:#333;margin-top:1px;font-weight:bold}
 tr.grand td{font-weight:bold;font-size:11px;background:#f3f3f3;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 thead{display:table-header-group} tr{page-break-inside:avoid}
 </style></head><body>
@@ -1267,5 +1270,5 @@ th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-ad
 </style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v18 — batch split edit";
+window._WS_BUILD="WS v19 — batchwise stock PDF";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
