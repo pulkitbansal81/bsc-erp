@@ -510,8 +510,8 @@ body{font-family:Arial,sans-serif;font-size:12px;margin:14px} h2{margin:0 0 2px}
 table{width:100%;border-collapse:collapse} td,th{border:1px solid #999;padding:4px 6px;text-align:left} th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .r{text-align:right;white-space:nowrap} .c{color:#999;text-decoration:line-through} .tot td{font-weight:bold;border-top:2px solid #0B1D33}</style></head><body>
 <h2>Bansal Sales Corporation — Sale Bills</h2><div class="sub">${esc(rng)} · ${act.length} bills${fl.length-act.length?` (${fl.length-act.length} cancelled)`:""} · printed ${fmtDate(todayStr())}</div>
-<table><tr><th>#</th><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th class="r">Qty</th><th class="r">G.Total</th><th>Dispatch</th><th>By</th></tr>
-${fl.map((v,i)=>{ let q=0; (v.items||[]).forEach(x=>q+=num(x.qty)); const c=v.status!=="Active"; return `<tr class="${c?'c':''}"><td>${i+1}</td><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}</td><td>${(v.items||[]).length}</td><td class="r">${q2(q)}</td><td class="r">${money(v.grand_total)}</td><td>${c?"Cancelled":esc(v.dispatch_status||"Pending")}</td><td>${esc(v.created_by||"")}</td></tr>`; }).join("")}
+<table><tr><th>#</th><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th class="r">Qty</th><th class="r">G.Total</th><th>Dispatch</th><th>Driver</th></tr>
+${fl.map((v,i)=>{ let q=0; (v.items||[]).forEach(x=>q+=num(x.qty)); const c=v.status!=="Active"; return `<tr class="${c?'c':''}"><td>${i+1}</td><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}</td><td>${(v.items||[]).length}</td><td class="r">${q2(q)}</td><td class="r">${money(v.grand_total)}</td><td>${c?"Cancelled":esc(v.dispatch_status||"Pending")}</td><td>${esc(v.driver||v.auto_person||"")}</td></tr>`; }).join("")}
 <tr class="tot"><td colspan="5">TOTAL (${act.length} active bills)</td><td class="r">${q2(tq)}</td><td class="r">${money(tg)}</td><td colspan="2"></td></tr></table></body></html>`);
 }
 function wsSaleForm(){
@@ -1185,6 +1185,10 @@ try{ const r=await gsRun("wsJournal",[{party_code:code, jdate:$("wsj-date").valu
 catch(e){ busy(false); toast(e.message); }
 }
 async function wsJournalCancel(jno, code){ if(!confirm(jno+" cancel karni hai?")) return; busy(true,"…"); try{ await gsRun("wsJournalCancel",[jno]); busy(false); toast("Cancelled"); window.WS=null; await wsLoad(true); wsShowLedger(code); }catch(e){ busy(false); toast(e.message); } }
+async function wsLedgerMark(code, ref, on){ // v73: Tally-jaisa green mark
+try{ await gsRun("wsLedgerMark",[code, ref, !!on]); const tr=document.getElementById("wsl-r-"+ref); if(tr){ tr.classList.toggle("row-green", !!on); const td=tr.cells[0]; td.innerHTML= on? '✅' : '<span style="opacity:.35">☐</span>'; td.title= on? 'Marked by '+(USER&&USER.Name||'')+' — click to unmark' : 'Click = mark (green)'; td.setAttribute("onclick", `wsLedgerMark('${code}','${ref}',${on?0:1})`); } }
+catch(e){ toast(e.message); }
+}
 async function wsOpeningEdit(code){ // v61: Admin — opening balance change
 const p=wsPartyByCode(code)||{}; const v=prompt(p.name+" ka naya opening balance (lena + / dena −):", String(num(p.opening_balance)));
 if(v===null) return; const amt=num(v); const note=prompt("Reason (optional):")||"";
@@ -1203,11 +1207,12 @@ const kindLabel=(r)=>{ const k=String(r.kind||""); return k==="SALE"?"Sale":k===
 const refLink=(r)=>{ const ref=String(r.ref||""); return /^(SV|SR|PV|HO|OP)/.test(ref)? `<a href="javascript:void 0" onclick="window._wsBackLedger='${esc(code)}';wsViewVoucher('${esc(ref)}')"><b>${esc(ref)}</b></a>` : `<b>${esc(ref)}</b>`; }; // v64: voucher edit ke baad wapas isi ledger par
 let tDr=0, tCr=0;
 const body=`<div class="rowline" style="margin-top:.6rem;font-size:1rem"><span>Opening balance</span><b>${money(run)} ${isAdmin()?`<button class="btn small ghost" title="Opening balance badlo (Admin)" onclick="wsOpeningEdit('${code}')">✎</button> <button class="btn small dark" title="Misc / journal entry (Admin)" onclick="wsJournalForm('${code}')">＋ Misc entry</button>`:""}</b></div>
-<div class="tbl-wrap"><table><tr><th>Date</th><th>Voucher No</th><th>Type</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th><th></th></tr>
+<div class="muted" style="font-size:.74rem;margin:.3rem 0">✔ column: entry pe tick lagao to row green ho jaati hai (sabko dikhta hai — milaan/reconcile ke liye). Dobara click = hat jaata hai.</div>
+<div class="tbl-wrap"><table><tr><th style="width:34px">✔</th><th>Date</th><th>Voucher No</th><th>Type</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th><th></th></tr>
 ${rows.map(r=>{ const pa=r.check_status && r.check_status!=="Approved"; const d=num(r.delta); run+=d; const dr= d>0? d : (pa && (r.kind==="SALE"||r.kind==="PURCHASE")? 0 : 0); const cr= d<0? -d : 0; if(!pa){ tDr+=dr; tCr+=cr; }
-return `<tr style="${pa?'opacity:.7':''}"><td>${fmtDate(r.d)}</td><td>${refLink(r)}</td><td>${esc(kindLabel(r))}${r.source?' <span class="muted">· '+esc(r.source)+'</span>':''}${r.kind==="JOURNAL"&&r.notes?' <span class="muted">· '+esc(r.notes)+'</span>':''}${pa?' <span class="pill p-warn" style="font-size:.62rem">approval pending · '+money(r.amt)+'</span>':''}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}${/^JV/.test(String(r.ref||""))&&isAdmin()?`<button class="btn small danger ghost" title="Entry cancel" onclick="wsJournalCancel('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">Koi entry nahi.</td></tr>'}
-<tr style="border-top:2px solid var(--brand)"><td colspan="3" class="r"><b>TOTAL</b></td><td class="r"><b>${money(tDr)}</b></td><td class="r"><b>${money(tCr)}</b></td><td class="r"><b>${money(run)}</b></td><td></td></tr>
-<tr><td colspan="5" class="r"><b>CLOSING ${run>=0?"(lena)":"(dena)"}</b></td><td class="r"><b>${money(Math.abs(run))}</b></td><td></td></tr></table></div>`;
+const mk=!!r.marked; return `<tr id="wsl-r-${esc(r.ref)}" class="${mk?'row-green':''}" style="${pa?'opacity:.7':''}"><td class="c" style="cursor:pointer" title="${mk?'Marked by '+esc(r.marked_by||'')+' — click to unmark':'Click = mark (green)'}" onclick="wsLedgerMark('${esc(code)}','${esc(r.ref)}',${mk?0:1})">${mk?'✅':'<span style="opacity:.35">☐</span>'}</td><td>${fmtDate(r.d)}</td><td>${refLink(r)}</td><td>${esc(kindLabel(r))}${r.source?' <span class="muted">· '+esc(r.source)+'</span>':''}${r.kind==="JOURNAL"&&r.notes?' <span class="muted">· '+esc(r.notes)+'</span>':''}${pa?' <span class="pill p-warn" style="font-size:.62rem">approval pending · '+money(r.amt)+'</span>':''}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}${/^JV/.test(String(r.ref||""))&&isAdmin()?`<button class="btn small danger ghost" title="Entry cancel" onclick="wsJournalCancel('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">Koi entry nahi.</td></tr>'}
+<tr style="border-top:2px solid var(--brand)"><td colspan="4" class="r"><b>TOTAL</b></td><td class="r"><b>${money(tDr)}</b></td><td class="r"><b>${money(tCr)}</b></td><td class="r"><b>${money(run)}</b></td><td></td></tr>
+<tr><td colspan="6" class="r"><b>CLOSING ${run>=0?"(lena)":"(dena)"}</b></td><td class="r"><b>${money(Math.abs(run))}</b></td><td></td></tr></table></div>`;
 const el=$("wsl-out"); if(el){ el.innerHTML=`<div class="card"><div class="section-h"><h3>📒 ${esc(p.name||code)} <span class="muted">${esc(code)}</span></h3><div class="ln"></div><button class="btn small ghost" onclick="$('wsl-out').innerHTML='';window.scrollTo(0,0)">✖ close</button></div>${body}</div>`; try{window.scrollTo(0,0);}catch(e){} } else openModal("Ledger — "+(p.name||code), body);
 }catch(e){ busy(false); toast(e.message); }
 }
@@ -1279,5 +1284,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v21 — new challan print";
+window._WS_BUILD="WS v22 — ledger marks";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
