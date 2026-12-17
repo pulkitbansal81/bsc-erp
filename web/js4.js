@@ -1018,7 +1018,8 @@ async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,
 
 /* ============================ RIGHTS (v57, Admin) ============================ */
 const WS_TAB_LABELS={approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
-const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"]]; // party.del bhi (v64) const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"]];
+const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"]];
+const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"]];
 window._wsRL2=null;
 async function wsRightsLoad(force){ if(window._wsRL2 && !force) return; try{ window._wsRL2=await gsRun("wsPermsList",[]); }catch(e){ window._wsRL2={users:[],saved:{},tabs:[],rights:[],err:e.message}; } render(); }
 function wsRights(){
