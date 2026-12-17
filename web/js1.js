@@ -1724,7 +1724,7 @@ let soMsg="";
 if(type!=="Return"){
 busy(true,"Wholesale Sales Order ban raha hai…");
 try{
-const so=await gsRun("estWsSo",[estId,{customer_name:cname,customer_phone:phone,retail_discount:num($("es-disc").value),notes:"Retail estimate "+estId+(notes?" · "+notes:""),delivery_address:daddr||addr||"",delivery_phone:dphone||phone||""},
+const so=await gsRun("estWsSo",[estId,{customer_name:cname,customer_phone:phone,retail_discount:num($("es-disc").value),notes:"Retail estimate "+estId+(notes?" · "+notes:""),delivery_address:daddr||addr||"",delivery_phone:dphone||phone||"",delivery_type:(/pick|self/i.test(dtype)?"Self Pickup":/hold/i.test(dtype)?"Hold":"Delivery")},
 items.filter(x=>x.WsCode).map(x=>({item_code:x.WsCode,qty:num(x.Qty),unit:x.Unit||"Box",retail_price:num(x.Price)}))]);
 if(so&&so.vno) soMsg=" · SO "+so.vno;
 else if(so&&so.skipped==="no-branch") alert("⚠ Wholesale Sales Order NAHI bana: aapke user (\""+USER.Name+"\") ki Branch Users mein \"Civil Lines\" ya \"Hambran Road\" set nahi hai (ya aap Admin ho). Admin se Branch set karwao.");
@@ -1944,7 +1944,7 @@ const grand=itemsTotal+cart+unl-disc;
 // v48: pehle wholesale SO update (Sale Challan ban chuka ho to yahin ruk jata hai — retail mein kuch nahi badalta)
 if(e.Type!=="Return"){
 const soItems=itemsOf(id).filter(i=>i.WsCode).map(i=>({item_code:i.WsCode, qty:num((byRow[i.RowID]||{}).Qty), unit:i.Unit||"Box", retail_price:num((byRow[i.RowID]||{}).Price)})).filter(x=>x.qty>0);
-if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||e.Address||"",delivery_phone:e.DeliveryPhone||e.Phone||""}, soItems]);
+if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||e.Address||"",delivery_phone:e.DeliveryPhone||e.Phone||"",delivery_type:(/pick|self/i.test(e.DeliveryType||"")?"Self Pickup":/hold/i.test(e.DeliveryType||"")?"Hold":"Delivery")}, soItems]);
 }
 for(const [it,ch] of itChanges) await updateFields("EstimateItems", it, ch);
 await updateFields("Estimates", e, {Cartage:cart, Unloading:unl, Discount:disc, ItemsTotal:itemsTotal, GrandTotal:grand,
