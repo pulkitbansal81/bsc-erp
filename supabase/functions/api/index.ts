@@ -1039,7 +1039,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
   }
   if (fn === "wsPayApprove") { const ur = await requireOwner(ctx); return await wsRpc("ws_approve_payment", { p_pno: S(args?.[0]), p_by: ur.name }); }
   // ---- v48: Retail estimate ↔ Wholesale Sales Order (har logged-in user; dealer = user ki branch se) ----
-  if (fn.startsWith("estWs")) {
+  if (fn.startsWith("estWs") || fn === "sampWsSo" || fn === "wsPartiesLite") { // v72.1: sampling → SO bhi yahin (har logged-in user)
     const ur = await userRec(ctx.u);
     const dealer = isAdminRole(ur.role) ? null : /civil/i.test(ur.branch) ? { code: "BSCL", name: "BS, CL" } : /hambran/i.test(ur.branch) ? { code: "BSHR", name: "BS, HR" } : null;
     switch (fn) {
