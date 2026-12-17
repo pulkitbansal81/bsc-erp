@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v20 — Supabase (batch split)";
+const SERVER_BUILD = "srv sb-v21 — Supabase (sampling SO)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1051,6 +1051,13 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
         await wsRpc("ws_party_ensure", { p_code: dealer.code, p_name: dealer.name });
         const v = { ...((args?.[1] || {}) as Record<string, unknown>), created_by: ur.name };
         return await wsRpc("ws_so_from_estimate", { p_est: S(args?.[0]), p_party_code: dealer.code, p_v: v, p_items: args?.[2] || [] });
+      }
+      case "wsPartiesLite": return await wsRpc("ws_parties_lite", {}); // v72: koi bhi logged-in (sampling → SO dealer chunne ke liye)
+      case "sampWsSo": { // v72: sampling sheet → wholesale Sales Order
+        const v = { ...((args?.[2] || {}) as Record<string, unknown>), created_by: ur.name };
+        const r = await wsRpc("ws_so_from_sampling", { p_samp: S(args?.[0]), p_party: S(args?.[1]), p_v: v, p_items: args?.[3] || [] });
+        try { await accessLog(ctx.u, ur.name, ur.role, "samp_so", S(args?.[0]) + "→" + S((r as Record<string, unknown>)?.vno), 1, ctx.imp); } catch (_) { /* */ }
+        return r;
       }
       case "estWsSoCancel": return await wsRpc("ws_so_cancel_by_est", { p_est: S(args?.[0]), p_by: ur.name });
     }

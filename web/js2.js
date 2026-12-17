@@ -1703,6 +1703,7 @@ if(canSheet && st==="Pending Approval"){ if(view==="crm") stageLine=`⏳ Admin a
 if((view==="da"||canStage) && ((st==="Approved" && s.SheetItems) || st==="List Given")){ /* List Given = purane flow ki rows */ stageLine=`Samples getting ready — ${timePill(P.da)}`; btns=`<button class="btn small" style="background:var(--ok)" onclick="sampAction('${s.SampID}','ready')">✅ Samples Ready</button>`; }
 if(canStage && st==="Samples Ready"){ stageLine=`✅ Samples are READY (${esc(s.ReadyBy)} · ${esc(String(s.ReadyAt))})`; btns=`<button class="btn small" style="background:var(--ok)" onclick="sampAction('${s.SampID}','rtd')">🚚 Ready to Dispatch</button>`; }
 if((view==="dm"||canStage) && st==="Ready to Dispatch"){ stageLine=`To be dispatched — ${timePill(P.dm)}`; btns=`<button class="btn small" style="background:var(--ok)" onclick="sampAction('${s.SampID}','dispatched')">${s.Mode==="Self pick"?"✅ Handed over (self pick)":"🏁 Dispatched"}</button>`; }
+if(s.SheetItems && canSheet && st!=="Rejected") btns+=` <button class="btn small dark" title="Wholesale Sales Order banao — dispatch manager challan bana sake" onclick="sampMakeSO('${s.SampID}')">📦 Sales Order</button>`; // v72
 if(s.SheetItems) btns+=` <button class="btn small ghost" onclick="printSampSheet('${s.SampID}')">🖨 PDF</button> <button class="btn small ghost" onclick="sampSheetExcel('${s.SampID}')">📊 Excel</button>`;
 const sheetItems=sampSheetItems(s);
 return `<div class="card" style="margin-bottom:.7rem;border-left:4px solid ${bl}">
@@ -1897,6 +1898,41 @@ ${s.SamplesList?`<div class="muted" style="margin-top:.4rem;font-size:.8rem">�
 <div style="margin-top:1rem"><button class="btn" style="background:var(--ok)" onclick="saveSampSheet('${id}')">✅ Create Sampling Sheet — save (status: List Given)</button></div>`);
 renderSsItems();
 }
+/* v72: Sampling sheet → wholesale Sales Order (dispatch manager challan bana sake) */
+async function sampMakeSO(id){
+const s=sampRows().find(x=>x.SampID===id); if(!s) return;
+const items=sampSheetItems(s).map(x=>({name:String(x.de||"").trim(), qty:num(x.q)||1, price:num(x.r), co:x.co})).filter(x=>x.name);
+if(!items.length) return toast("Sheet mein koi item nahi.");
+busy(true,"Dealer list…");
+let parties=[], so=null;
+try{ const r=await Promise.all([gsRun("wsPartiesLite",[]), gsRun("estWsSoInfo",[[id]])]); parties=r[0]||[]; so=(r[1]||[])[0]||null; }catch(e){ busy(false); return toast(e.message); }
+busy(false);
+if(so){ return openModal("📦 Sales Order — "+id, `<p>Is sampling sheet ka Sales Order pehle se bana hai: <b>${esc(so.vno)}</b> (${esc(so.status)}${so.converted_to?" → "+esc(so.converted_to):""}).</p><p class="muted">Dispatch manager Wholesale → Sales Orders mein se challan banayega.</p><div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`); }
+const dn=String(s.DealerName||"").trim().toLowerCase();
+const norm=t=>String(t||"").toLowerCase().replace(/^m\/s\.?\s*/,"").replace(/[^a-z0-9]/g,"");
+let best=parties.find(p=>norm(p.name)===norm(dn)) || parties.find(p=>norm(p.name).includes(norm(dn).slice(0,8)) && norm(dn).length>=5) || null;
+const disc=num(s.Charges);
+openModal("📦 Make Sales Order — "+id, `<div class="muted" style="font-size:.78rem">Sampling sheet ke items wholesale Sales Order (HOLD) ban jayenge — Dispatch manager Wholesale → Sales Orders se seedha Sale Challan bana sakega. Jo design wholesale item master mein nahi hai, wo "Special" item ke roop mein ban jayega.</div>
+<div class="form-grid" style="margin-top:.6rem">
+<div class="full"><label>Dealer (wholesale party) <span class="req">*</span></label><select id="sso-party"><option value="">— select —</option>${parties.map(p=>`<option value="${esc(p.code)}" ${best&&best.code===p.code?'selected':''}>${esc(p.name)}</option>`).join("")}</select>${best?"":`<div class="muted" style="font-size:.74rem;color:var(--warn)">"${esc(s.DealerName)}" party list mein nahi mila — khud chuno (ya pehle Wholesale → Masters mein party add karo).</div>`}</div>
+<div><label>Discount %</label><input type="number" id="sso-disc" value="${disc}" min="0" max="100"></div>
+<div><label>Delivery type</label><select id="sso-dtype"><option>Delivery</option><option>Self Pickup</option></select></div>
+<div class="full"><label>Notes</label><input id="sso-notes" value="${esc(s.SheetComments||"")}" placeholder="optional"></div></div>
+<div class="tbl-wrap" style="margin-top:.6rem"><table><tr><th>Item</th><th class="r">Qty (pcs)</th><th class="r">Rate</th><th class="r">Amount</th></tr>
+${items.map(x=>`<tr><td><b>${esc(x.name)}</b>${x.co&&x.co!==SS_CUSTOM_CO?` <span class="muted">· ${esc(x.co)}</span>`:""}</td><td class="r">${x.qty}</td><td class="r">${money(x.price)}</td><td class="r">${money(x.qty*x.price)}</td></tr>`).join("")}
+<tr style="border-top:2px solid var(--brand)"><td><b>TOTAL</b></td><td class="r"><b>${items.reduce((t,x)=>t+x.qty,0)}</b></td><td></td><td class="r"><b>${money(items.reduce((t,x)=>t+x.qty*x.price,0))}</b></td></tr></table></div>
+<div style="margin-top:.8rem"><button class="btn" style="background:var(--ok)" onclick="sampMakeSOSave('${id}')">✅ Sales Order banao</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+window._sampSOItems=items;
+}
+async function sampMakeSOSave(id){
+const s=sampRows().find(x=>x.SampID===id); if(!s) return;
+const party=$("sso-party").value; if(!party) return toast("Dealer chuno.");
+const items=(window._sampSOItems||[]).map(x=>({name:x.name, qty:x.qty, price:x.price, unit:"Pcs", narration:(x.co&&x.co!==SS_CUSTOM_CO)?x.co:""}));
+busy(true,"Sales Order ban raha hai…");
+try{ const r=await gsRun("sampWsSo",[id, party, {disc_pct:num($("sso-disc").value), delivery_type:$("sso-dtype").value, notes:$("sso-notes").value.trim(), customer_name:"Sample kit · MA "+(s.MA||"")}, items]); busy(false);
+openModal("Sales Order ban gaya ✓", `<p style="margin:.4rem 0">Sales Order <b style="font-size:1.2rem">${esc(r.vno)}</b> — ${items.length} items · ${money(r.grand_total)}</p><p class="muted">Dispatch manager Wholesale → Sales Orders mein dekh kar "→ Sale Challan" bana lega. Sheet ke saath link ho gaya (${esc(id)}).</p><div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`); }
+catch(e){ busy(false); toast(e.message); }
+}
 /** Custom item — company list ke bahar wali item khud type karke add karo */
 const SS_CUSTOM_CO="Other Items";
 function ssAddCustom(){
@@ -1968,6 +2004,7 @@ openModal("Sampling Sheet saved ✓", `
 <p class="muted">Sheet save ho gayi — ab Admin approval ke baad Dispatch Assistant ko dikhegi. PDF abhi bhi nikaal sakte ho.</p>
 <div style="margin-top:1rem;display:flex;gap:.6rem;flex-wrap:wrap">
 <button class="btn" onclick="printSampSheet('${id}')">🖨 Export PDF</button> <button class="btn ghost" onclick="sampSheetExcel('${id}')">📊 Export Excel</button>
+<button class="btn dark" onclick="sampMakeSO('${id}')">📦 Make Sales Order</button>
 <button class="btn ghost" onclick="closeModal()">Close</button>
 </div>`);
 toast("Sampling sheet ban gayi ✓ — status: List Given");
@@ -4777,7 +4814,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v71 — new challan print format";
+window._BUILD = "BUILD v72 — sampling → sales order";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
