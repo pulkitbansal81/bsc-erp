@@ -91,7 +91,7 @@ window._saveLocks={};
 function saveOnce(key){ const now=Date.now(); if(window._saveLocks[key] && now-window._saveLocks[key]<8000) return false; window._saveLocks[key]=now; return true; }
 function saveDone(key){ delete window._saveLocks[key]; }
 function openModal(title, html){ $("modal-title").textContent=title; $("modal-body").innerHTML=html; $("modal-scrim").classList.add("on"); }
-function closeModal(){ $("modal-scrim").classList.remove("on"); try{ $("modal").style.maxWidth=""; }catch(e){} }
+function closeModal(){ if(window._pwForce){ toast("Pehle naya password set karo."); return; } $("modal-scrim").classList.remove("on"); try{ $("modal").style.maxWidth=""; }catch(e){} }
 function toggleSidebar(on){ $("sidebar").classList.toggle("open", on); $("scrim").classList.toggle("on", on); }
 
 
@@ -102,6 +102,7 @@ google.script.run
 .withFailureHandler(e=>{
 const m=(e && e.message) || String(e);
 if(m.indexOf("SESSION")>-1){ alert(m.replace(/^.*SESSION:\s*/,"")+" — OK dabao, login page khulega."); location.reload(); return; }
+if(m.indexOf("PWFORCE")>-1){ window._pwForce=true; try{ openPwChange(true); }catch(_){ } rej(new Error(m.replace(/^.*PWFORCE:\s*/,""))); return; } // v77
 rej(new Error(m));
 })
 .api(fn, args||[], CRED);
@@ -209,6 +210,7 @@ const r = await gsRun("login");
 const _t1=Date.now();
 if(r && r.token) CRED = {u:CRED.u, t:r.token}; // v24: password ab memory mein bhi nahi rehta — har call sirf token se
 window._wsTabs = (r && r.wsTabs) || []; // v58.4: wholesale rights (menu ke liye)
+window._pwForce = !!(r && r.pwForce); window._pwNotice = !!(r && r.pwNotice); window._pwForceFrom = (r && r.pwForceFrom) || ""; // v77
 // SPEED: login response ke saath hi poora data aa jaata hai — doosri server call nahi lagti
 window._p2 = !(r && r.phase===1); // v27: phase-1 login → baaki tabs background mein (loadPhase2)
 if(r && r.all){ busy(true,"Connecting to database…"); applyAll(r.all); busy(false);
@@ -255,6 +257,8 @@ $("su-role").textContent = USER.Role;
 $("su-av").innerHTML = USER.PhotoURL ? `<img src="${esc(photoURL(USER.PhotoURL))}" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(USER.Name))}'">` : esc(initials(USER.Name));
 ROUTE = defaultRoute();
 buildNav(); render();
+if(window._pwForce){ setTimeout(()=>openPwChange(true),300); } // v77: forced change — modal band nahi hota jab tak badla na ho
+else if(window._pwNotice){ setTimeout(()=>openModal("🔐 Security update", `<p style="margin:.3rem 0"><b>Kal (${esc(fmtDate(window._pwForceFrom))}) se login karte hi sabko naya password banana hoga</b> — Admin samet sab users ke liye, security ke liye.</p><p class="muted">Aaj hi badal lena chahte ho to sidebar mein <b>🔑 Password</b> dabao. Naya password kam se kam 6 characters, purane se alag.</p><div style="margin-top:.8rem"><button class="btn" onclick="closeModal();openPwChange()">🔑 Abhi badlo</button> <button class="btn ghost" onclick="closeModal()">Kal karunga</button></div>`),600); }
 if(!window._p2 && !isSwitchUser()){ window._p2T0=Date.now(); loadPhase2(); } // v27 phase-2 background
 scrWM(true); // v26.1: HAR user ke screen par halka naam (Admin bhi) — screenshot leak par pata chale kisne liya
 }, 800);

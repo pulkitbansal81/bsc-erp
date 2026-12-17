@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v24 — Supabase (password hashing)";
+const SERVER_BUILD = "srv sb-v25 — Supabase (forced pw change)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -133,6 +133,14 @@ async function hashAllPlain(): Promise<number> {
   for (let i = 1; i < rows.length; i++) { const pw = S(rows[i][3]); if (pw && !isHashed(pw)) { await setUserPw(S(rows[i][2]), await hashPw(pw)); n++; } }
   return n;
 }
+// v77: forced password change — PW_FORCE_FROM (yyyy-mm-dd IST) se, jisne uske baad password nahi badla uske liye sirf pwChange chalega
+const PW_FORCE_FROM = "2026-12-18";
+async function pwMustChange(u: string): Promise<boolean> {
+  if (todayIST() < PW_FORCE_FROM) return false;
+  const k = "pwmust_" + u; const hit = memGet(k); if (hit !== undefined) return hit as boolean;
+  const ch = S(await getProp("pwchanged_" + u)); const must = !(ch && ch.slice(0, 10) >= PW_FORCE_FROM);
+  memSet(k, must, 60000); return must;
+}
 function pwPolicy(p: string) { if (S(p).length < 6) throw new Error("Password kam se kam 6 characters ka ho"); }
 
 // ---------- users / roles ----------
@@ -205,7 +213,8 @@ async function login_(auth: Auth) {
   const tok = crypto.randomUUID();
   await setProp("tok_" + u, JSON.stringify({ t: tok, at: Date.now(), c: Date.now() }));
   const wsp = await wsPermsOf(ur, u); // v58.4: menu mein Wholesale tab tabhi jab tabs hon
-  return { token: tok, all: await readAll(CORE_TABS, { u, t: tok }, true, { u, imp: "" }), phase: 1, wsTabs: wsp.tabs };
+  const pwForce = await pwMustChange(u); const pwNotice = !pwForce && todayIST() < PW_FORCE_FROM && !(S(await getProp("pwchanged_" + u)).slice(0, 10) >= todayIST()); // v77
+  return { token: tok, all: await readAll(CORE_TABS, { u, t: tok }, true, { u, imp: "" }), phase: 1, wsTabs: wsp.tabs, pwForce, pwNotice, pwForceFrom: PW_FORCE_FROM };
 }
 async function requireAuth(auth: Auth): Promise<Ctx> {
   if (!auth || !auth.u || !auth.t) throw new Error("SESSION: session nahi mila — dobara login karein");
@@ -1067,16 +1076,18 @@ async function updateCellsAPI(tab: string, rowNum: number, changes: Record<strin
 async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> {
   if (fn === "login") return await login_(auth);
   const ctx = await requireAuth(auth);
+  if (fn !== "pwChange" && fn !== "logAccess" && !ctx.imp && await pwMustChange(ctx.u)) throw new Error("PWFORCE: Security update — pehle naya password set karo (sidebar 🔑 Password)"); // v77
   if (fn === "decoyStatus") { await requireSwitch(ctx); return await decoyStatus(); }
   if (fn === "pwChange") { // v76: apna password badlo (purana zaroori)
     const ur = await userRec(ctx.u); const rows = await usersRows(); const me = rows.find((r, i) => i > 0 && low(r[2]) === ctx.u);
     if (!me || !(await verifyPw(S(args?.[0]), S(me[3])))) throw new Error("Purana password galat hai");
-    pwPolicy(S(args?.[1])); await setUserPw(ctx.u, await hashPw(S(args?.[1])));
+    pwPolicy(S(args?.[1])); if (S(args?.[1]) === S(args?.[0])) throw new Error("Naya password purane jaisa nahi ho sakta");
+    await setUserPw(ctx.u, await hashPw(S(args?.[1]))); await setProp("pwchanged_" + ctx.u, nowIST()); MEM.delete("pwmust_" + ctx.u);
     try { await accessLog(ctx.u, ur.name, ur.role, "pw_change", "", 1, ctx.imp); } catch (_) { /* */ }
     return { ok: true };
   }
   if (fn === "pwReset") { // v76: Admin kisi ka bhi password set kare
-    const ur = await requireOwner(ctx); pwPolicy(S(args?.[1])); await setUserPw(S(args?.[0]), await hashPw(S(args?.[1])));
+    const ur = await requireOwner(ctx); pwPolicy(S(args?.[1])); await setUserPw(S(args?.[0]), await hashPw(S(args?.[1]))); await setProp("pwchanged_" + low(args?.[0]), nowIST()); MEM.delete("pwmust_" + low(args?.[0]));
     try { await accessLog(ctx.u, ur.name, ur.role, "pw_reset", S(args?.[0]), 1, ctx.imp); } catch (_) { /* */ }
     return { ok: true };
   }
