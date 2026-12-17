@@ -1239,38 +1239,44 @@ const cItems=(v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0);
 const itemsTotal= cust? cItems : num(v.items_total);
 const disc= cust? num(v.retail_discount) : 0;
 const grand= cust? (cItems + num(v.cartage) + num(v.unloading) - disc) : num(v.grand_total);
-const itemRows=(v.items||[]).map(i=> withPrice
-? `<tr><td>${esc(i.item_name)}${cust||!i.batch?"":` · <b>${esc(i.batch)}</b>`}${i.narration?`<br><i style="font-size:8px">${esc(i.narration)}</i>`:""}</td><td class="r">${i.qty} ${esc(i.unit||"Box")}</td><td class="r">${money(rate(i))}</td><td class="r">${money(num(i.qty)*rate(i))}</td></tr>`
-: `<tr><td>${esc(i.item_name)}${i.batch?` · <b>${esc(i.batch)}</b>`:""}${i.narration?`<br><i style="font-size:8px">${esc(i.narration)}</i>`:""}</td><td class="r">${i.qty} ${esc(i.unit||"Box")}</td></tr>`).join("");
-const totals= withPrice? `<tr><td colspan="3" class="r">Items total</td><td class="r">${money(itemsTotal)}</td></tr>
-${(!cust&&num(v.disc_pct))?`<tr><td colspan="3" class="r">Discount ${num(v.disc_pct)}%</td><td class="r">-${money(v.disc_amt)}</td></tr>`:""}
-${num(v.cartage)?`<tr><td colspan="3" class="r">Cartage</td><td class="r">${money(v.cartage)}</td></tr>`:""}
-${num(v.unloading)?`<tr><td colspan="3" class="r">Unloading</td><td class="r">${money(v.unloading)}</td></tr>`:""}
-${disc?`<tr><td colspan="3" class="r">Discount</td><td class="r">-${money(disc)}</td></tr>`:""}
-<tr class="tot"><td colspan="3" class="r">GRAND TOTAL</td><td class="r">${money(grand)}</td></tr>` : "";
+const tq=(v.items||[]).reduce((a,i)=>a+num(i.qty),0);
+const rows=(v.items||[]).map(i=>`<tr><td class="it">${esc(i.item_name)}${cust||!i.batch?"":` <span class="bt">· ${esc(i.batch)}</span>`}${i.narration?`<div class="nr">${esc(i.narration)}</div>`:""}</td><td class="r q">${qn(i.qty)}</td><td class="r">${withPrice?money(rate(i)).replace("₹",""):""}</td><td class="c">${esc(i.unit||"Box").toUpperCase()}</td><td class="r">${withPrice?money(num(i.qty)*rate(i)).replace("₹",""):""}</td></tr>`).join("");
+const extras=withPrice? [["Items total",itemsTotal],(!cust&&num(v.disc_pct))?["Discount "+num(v.disc_pct)+"%",-num(v.disc_amt)]:null,num(v.cartage)?["Cartage",num(v.cartage)]:null,num(v.unloading)?["Unloading",num(v.unloading)]:null,disc?["Discount",-disc]:null].filter(Boolean) : [];
+const extraHtml=extras.length>1? extras.map(x=>`<div class="ex"><span>${x[0]}</span><span>${(x[1]<0?"-":"")+money(Math.abs(x[1])).replace("₹","")}</span></div>`).join("") : "";
+const site=[v.delivery_address, v.delivery_phone?"Ph: "+v.delivery_phone:""].filter(Boolean).map(esc).join("<br>");
 const p=wsPartyByCode(v.party_code)||{};
-const who= cust? `<b>${esc(v.customer_name||"")}</b>${v.customer_phone?" · "+esc(v.customer_phone):""}<span class="muted" style="font-size:7.5px"> · via ${esc(v.party_name)}</span>` : `<b>${esc(v.party_name)}</b> · ${esc(p.phone||"")}${v.customer_name?`<br><b>Customer:</b> ${esc(v.customer_name)}${v.customer_phone?" · "+esc(v.customer_phone):""}`:""}`;
-const half=(label)=>`<div class="half"><div class="copy">${label}</div>
-<div class="hd"><div><h1>${title}</h1><div class="eid">${esc(v.vno)}${v.src_est?`<span style="font-size:8px;font-weight:normal"> · ${esc(v.src_est)}</span>`:""}</div></div>
-<div style="text-align:right">Date: ${fmtDate(v.vdate)}<br>By: ${esc(v.created_by)}</div></div>
-<div>${who}${v.delivery_address?`<br><b>Deliver to:</b> ${esc(v.delivery_address)}${v.delivery_phone?" · Ph: "+esc(v.delivery_phone):""}`:""}</div>
-<table><tr><th>Item</th><th class="r">Qty</th>${withPrice?'<th class="r">Price</th><th class="r">Amount</th>':''}</tr>${itemRows}${totals}</table>
-<div class="ft">${v.vtype==="HOLD"?"<b>SALES ORDER — maal roka gaya hai, bill nahi bana.</b><br>":""}${v.auto_person?`Auto: <span class="badge" style="display:inline-block;border:1px solid #0B1D33;padding:1px 5px;border-radius:8px;font-weight:bold">${esc(v.auto_person)}</span><br>`:""}${v.notes?`Remarks: ${esc(v.notes)}<br>`:""}Created: ${esc(String(v.created_at).slice(0,16).replace("T"," "))} ${v.status==="Cancelled"?"<b style='color:#C0392B'> · CANCELLED</b>":""}</div></div>`;
+const who= cust? `${esc(v.customer_name||"")}${v.customer_phone?" · "+esc(v.customer_phone):""}` : `${esc(v.party_name)}${p.phone?" · "+esc(p.phone):""}`;
+const half=(label)=>`<div class="half"><div class="top"><span class="copy">( ${label} )</span><h1>${title}</h1><span class="copy r2">${esc(v.vno)}${v.src_est?" · "+esc(v.src_est):""}</span></div>
+<div class="box">
+<div class="hd"><div class="pn">${who}${(!cust&&v.customer_name)?`<div class="sub">Customer: ${esc(v.customer_name)}${v.customer_phone?" · "+esc(v.customer_phone):""}</div>`:""}</div><div class="bn"><b>Bl.No.</b> &nbsp;${esc(v.vno)}</div><div class="bd"><b>Bl.Dt :</b> &nbsp;${fmtDate(v.vdate)}</div></div>
+<table class="main"><thead><tr><th>Particulars</th><th class="q">Qnty</th><th>Rate</th><th>Per</th><th>Amount</th></tr></thead>
+<tbody>${rows}<tr class="fill"><td></td><td></td><td></td><td></td><td></td></tr>
+<tr class="tot"><td class="r">TOTAL</td><td class="r q">${qn(tq)}</td><td class="r" colspan="2">${withPrice?"Total":""}</td><td class="r">${withPrice?money(itemsTotal).replace("₹",""):""}</td></tr></tbody></table>
+<div class="ft"><div class="site"><div class="sl">SITE AT</div><div class="sa">${site||"&nbsp;"}</div>${v.vtype==="HOLD"?`<div class="so">SALES ORDER — maal roka gaya hai, bill nahi bana.</div>`:""}${v.notes?`<div class="rm">Remarks: ${esc(v.notes)}</div>`:""}<div class="as">Auth. Signatory</div></div>
+<div class="gt">${extraHtml}<div class="gl">Grand Total</div><div class="gv">${withPrice?money(grand).replace("₹",""):""}</div></div></div>
+</div>
+<div class="meta">By ${esc(v.created_by)} · ${esc(String(v.created_at).slice(0,16).replace("T"," "))}${v.auto_person?" · Auto: <b>"+esc(v.auto_person)+"</b>":""}${v.status==="Cancelled"?" · <b style='color:#C0392B'>CANCELLED</b>":""}</div></div>`;
 printHTML(`<!DOCTYPE html><html><head><title>${esc(v.vno)}</title><style>
-@page{size:A5 landscape;margin:5mm}
-html,body{margin:0;padding:0} body{font-family:Arial,Helvetica,sans-serif;font-size:9px;color:#111}
-.sheet{display:flex;width:100%;box-sizing:border-box;min-height:136mm}
-.half{width:50%;box-sizing:border-box;padding:2mm 3mm;position:relative}
-.half:first-child{border-right:1.5px solid #0B1D33}
-.copy{text-align:center;font-size:8.5px;letter-spacing:2px;font-weight:bold;color:#0B1D33;margin-bottom:2px}
-h1{font-size:13px;margin:0;letter-spacing:1.5px} .eid{font-size:14px;font-weight:bold;margin-top:1px}
-.hd{display:flex;justify-content:space-between;border-bottom:2px solid #0B1D33;padding-bottom:4px;margin-bottom:5px}
-table{width:100%;border-collapse:collapse;margin:4px 0} th,td{border:1px solid #999;padding:2.5px 4px;text-align:left;font-size:8.5px}
-th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact} .r{text-align:right;white-space:nowrap} .tot td{font-weight:bold}
-.ft{margin-top:5px;font-size:8px} .muted{color:#666}
-@media screen{body{background:#eee;padding:10px} .sheet{background:#fff;width:210mm;margin:auto;box-shadow:0 2px 8px #0003}}
-</style></head><body><div class="sheet">${half("ORIGINAL")}${half("DUPLICATE")}</div></body></html>`, true);
+@page{size:A4 landscape;margin:7mm}
+html,body{margin:0;padding:0} body{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#000}
+.sheet{display:flex;width:100%;box-sizing:border-box;height:194mm}
+.half{width:50%;box-sizing:border-box;padding:0 4mm;display:flex;flex-direction:column}
+.half:first-child{border-right:2px dashed #000}
+.top{display:flex;justify-content:space-between;align-items:flex-end;margin:0 0 2mm} .copy{font-size:10px} .r2{font-weight:bold;font-size:12px}
+h1{font-size:20px;margin:0;letter-spacing:1px;text-align:center}
+.box{border:2px solid #000;flex:1;display:flex;flex-direction:column}
+.hd{display:flex;border-bottom:2px solid #000;font-size:13px} .hd>div{padding:2.5mm 2mm} .pn{flex:1;font-weight:bold;border-right:2px solid #000;font-size:14px} .bn{width:28%;border-right:2px solid #000;font-size:13px} .bd{width:30%;font-size:13px} .sub{font-weight:normal;font-size:11px;margin-top:1mm}
+table.main{width:100%;border-collapse:collapse;flex:1;height:100%} table.main th,table.main td{border-right:2px solid #000;padding:1.5mm 2mm;vertical-align:top} table.main th:last-child,table.main td:last-child{border-right:0}
+table.main th{border-bottom:2px solid #000;font-size:13px;text-align:center;padding:3mm 2mm}
+table.main th:nth-child(1){width:42%} table.main th:nth-child(2){width:15%} table.main th:nth-child(3){width:14%} table.main th:nth-child(4){width:9%}
+td.it{font-weight:bold;font-size:15px;text-transform:uppercase} .bt{font-size:12px;font-weight:bold} .nr{font-size:11px;font-style:italic;font-weight:normal;text-transform:none} td.q{font-size:15px;font-weight:bold} .r{text-align:right;white-space:nowrap} .c{text-align:center} td{font-size:14px}
+tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px solid #000;font-weight:bold;font-size:14px;padding:2mm}
+.ft{display:flex;min-height:30mm} .site{flex:1;border-right:2px solid #000;padding:2mm;position:relative;display:flex;flex-direction:column} .sl{font-weight:bold;font-size:14px} .sa{font-size:13px;margin-top:1.5mm;line-height:1.45} .so{font-weight:bold;font-size:11px;margin-top:1.5mm} .rm{font-size:11px;margin-top:1mm} .as{margin-top:auto;text-align:right;font-weight:bold;font-size:12px;padding-top:3mm}
+.gt{width:42%;padding:2mm;display:flex;flex-direction:column;justify-content:flex-end} .ex{display:flex;justify-content:space-between;font-size:12px;padding:.5mm 0} .gl{font-weight:bold;font-size:12px;margin-top:1mm} .gv{font-weight:bold;font-size:20px;text-align:right}
+.meta{font-size:9px;color:#444;margin-top:1.5mm}
+@media screen{body{background:#eee;padding:10px} .sheet{background:#fff;width:290mm;margin:auto;box-shadow:0 2px 8px #0003;padding:5mm}}
+</style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v20 — delivery type, cashbook fix";
+window._WS_BUILD="WS v21 — new challan print";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
