@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v23 — Supabase (voucher date rule)";
+const SERVER_BUILD = "srv sb-v24 — Supabase (password hashing)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -101,6 +101,40 @@ async function findRidById(tab: string, id: string): Promise<number> {
   return Number(data[0].rid);
 }
 
+// ---------- v76: password hashing (PBKDF2-SHA256, 100k, per-user salt) ----------
+const PW_ITER = 100000;
+const b64e = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b)));
+const b64d = (t: string): Uint8Array<ArrayBuffer> => { const a = atob(t); const u = new Uint8Array(new ArrayBuffer(a.length)); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return u; };
+async function pbkdf2(p: string, salt: Uint8Array<ArrayBuffer>, iter: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(p), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256));
+}
+async function hashPw(p: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return "pbkdf2$" + PW_ITER + "$" + b64e(salt) + "$" + b64e(await pbkdf2(p, salt, PW_ITER));
+}
+const isHashed = (v: unknown) => S(v).startsWith("pbkdf2$");
+async function verifyPw(p: string, stored: string): Promise<boolean> {
+  if (!isHashed(stored)) return stored === p; // legacy plain (login par hash ho jayega)
+  const [, it, sa, hh] = stored.split("$");
+  const got = await pbkdf2(p, b64d(sa), Number(it) || PW_ITER); const want = b64d(hh);
+  if (got.length !== want.length) return false;
+  let d = 0; for (let i = 0; i < got.length; i++) d |= got[i] ^ want[i]; return d === 0;
+}
+async function setUserPw(username: string, hash: string) {
+  const { data } = await SB.from("erp_rows").select("rid,vals").eq("tab", "Users");
+  const hit = (data || []).find((r) => low((r.vals as unknown[])?.[2]) === low(username));
+  if (!hit) throw new Error("User nahi mila: " + username);
+  await updateCellsDB("Users", Number(hit.rid), { "3": hash }, "");
+  MEM.delete("users");
+}
+async function hashAllPlain(): Promise<number> {
+  const rows = await usersRows(); let n = 0;
+  for (let i = 1; i < rows.length; i++) { const pw = S(rows[i][3]); if (pw && !isHashed(pw)) { await setUserPw(S(rows[i][2]), await hashPw(pw)); n++; } }
+  return n;
+}
+function pwPolicy(p: string) { if (S(p).length < 6) throw new Error("Password kam se kam 6 characters ka ho"); }
+
 // ---------- users / roles ----------
 async function usersRows(): Promise<unknown[][]> {
   const hit = memGet("users"); if (hit) return hit as unknown[][];
@@ -140,7 +174,11 @@ async function credOk(auth: Auth): Promise<string> {
   if (!auth || !auth.u || !auth.p) throw new Error("Invalid credentials");
   const rows = await usersRows();
   for (let i = 1; i < rows.length; i++) {
-    if (low(rows[i][2]) === low(auth.u) && S(rows[i][3]) === S(auth.p) && S(rows[i][7] || "Active") !== "Inactive") return low(rows[i][2]);
+    if (low(rows[i][2]) === low(auth.u) && S(rows[i][7] || "Active") !== "Inactive") {
+      if (!(await verifyPw(S(auth.p), S(rows[i][3])))) continue;
+      if (!isHashed(rows[i][3])) { try { await setUserPw(S(rows[i][2]), await hashPw(S(auth.p))); } catch (_) { /* */ } } // v76: lazy upgrade
+      return low(rows[i][2]);
+    }
   }
   throw new Error("Invalid credentials");
 }
@@ -157,6 +195,7 @@ async function login_(auth: Auth) {
     throw e;
   }
   await delProp("fail_" + uLow); await delProp("lock_" + uLow);
+  if (!(await getProp("pw_hash_done"))) { try { const n = await hashAllPlain(); await setProp("pw_hash_done", nowIST() + " n=" + n); } catch (_) { /* */ } } // v76: ek baar sab plain → hash
   const ur = await userRec(u);
   if (!isAdminRole(ur.role) && !isSwitchRole(ur.role) && !hoursOk()) {
     try { await accessLog(u, ur.name, ur.role, "hours_block", "login " + nowIST(), 1); } catch (_) { /* */ }
@@ -1007,6 +1046,7 @@ async function bridgeCall(fn: string, args: unknown[]) {
 
 // ---------- append/update with decoy redirect ----------
 async function appendRowAPI(tab: string, row: unknown[], ctx: Ctx) {
+  if (tab === "Users" && row && !isHashed(row[3])) { pwPolicy(S(row[3])); row = row.slice(); row[3] = await hashPw(S(row[3])); MEM.delete("users"); } // v76
   if ((await getProp("DECOY_MODE")) === "1" && !DECOY_REAL_TABS[tab]) {
     await decoyNoteWrite(tab, JSON.stringify(row).slice(0, 160), ctx.u);
     return await appendRowDB("Decoy_" + tab, row);
@@ -1015,6 +1055,7 @@ async function appendRowAPI(tab: string, row: unknown[], ctx: Ctx) {
 }
 async function updateCellsAPI(tab: string, rowNum: number, changes: Record<string, unknown>, verify: { id?: unknown } | undefined, ctx: Ctx) {
   const verifyId = verify && verify.id != null ? String(verify.id) : "";
+  if (tab === "Users" && changes && changes["3"] != null && !isHashed(changes["3"])) { pwPolicy(S(changes["3"])); changes = { ...changes, "3": await hashPw(S(changes["3"])) }; MEM.delete("users"); } // v76
   if ((await getProp("DECOY_MODE")) === "1" && !DECOY_REAL_TABS[tab]) {
     await decoyNoteWrite(tab, "row " + rowNum + " " + JSON.stringify(changes).slice(0, 140), ctx.u);
     return await updateCellsDB("Decoy_" + tab, Number(rowNum), changes, verifyId);
@@ -1027,6 +1068,18 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
   if (fn === "login") return await login_(auth);
   const ctx = await requireAuth(auth);
   if (fn === "decoyStatus") { await requireSwitch(ctx); return await decoyStatus(); }
+  if (fn === "pwChange") { // v76: apna password badlo (purana zaroori)
+    const ur = await userRec(ctx.u); const rows = await usersRows(); const me = rows.find((r, i) => i > 0 && low(r[2]) === ctx.u);
+    if (!me || !(await verifyPw(S(args?.[0]), S(me[3])))) throw new Error("Purana password galat hai");
+    pwPolicy(S(args?.[1])); await setUserPw(ctx.u, await hashPw(S(args?.[1])));
+    try { await accessLog(ctx.u, ur.name, ur.role, "pw_change", "", 1, ctx.imp); } catch (_) { /* */ }
+    return { ok: true };
+  }
+  if (fn === "pwReset") { // v76: Admin kisi ka bhi password set kare
+    const ur = await requireOwner(ctx); pwPolicy(S(args?.[1])); await setUserPw(S(args?.[0]), await hashPw(S(args?.[1])));
+    try { await accessLog(ctx.u, ur.name, ur.role, "pw_reset", S(args?.[0]), 1, ctx.imp); } catch (_) { /* */ }
+    return { ok: true };
+  }
   if (fn === "decoySet") { const ur = await requireSwitch(ctx); return await decoySetFn(!!args?.[0], ur.name); }
   if (fn === "decoyRegen") { await requireSwitch(ctx); await ensureDecoyTabs(true); return await decoyStatus(); }
   if (fn === "decoyClearWrites") { await requireSwitch(ctx); await setProp("DECOY_WRITES", "[]"); return await decoyStatus(); }

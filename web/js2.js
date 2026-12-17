@@ -3382,6 +3382,7 @@ ${list.map(u=>`<tr>
 <td style="white-space:nowrap"><button class="btn small ghost" onclick="openUserTiming('${u.UserID}')">🕘 Timing</button>
 ${u.Status!=='Inactive' && String(u.Username).toLowerCase()!==String(USER.Username).toLowerCase()? `<button class="btn small" style="background:#b7791f" onclick="loginAs('${esc(u.Username)}')">🧪 Login as</button>`:""}
 <button class="btn small ghost" onclick="openSubstitute('${esc(u.Username)}')">🔁 Substitute</button>
+<button class="btn small ghost" title="Naya password set karo (Admin)" onclick="pwResetUser('${esc(u.Username)}')">🔑 Reset pw</button>
 ${u.Username!=='admin'? `<button class="btn small ghost" onclick="toggleUser('${u.UserID}')">${u.Status==='Inactive'?'Activate':'Deactivate'}</button>`:""}</td></tr>`).join("")}
 </table></div>
 <p class="muted" style="margin-top:.8rem">Note: passwords are stored in the Google Sheet — keep sheet sharing restricted to the owner.</p>`;
@@ -3491,6 +3492,22 @@ await appendRow("Users",{UserID:nextId("Users","UserID","U",3),Name:n,Username:u
 WeekdayIn:$("ut-win").value,WeekdayOut:$("ut-wout").value,SundayPolicy:$("ut-spol").value,SundayIn:$("ut-sin").value,SundayOut:$("ut-sout").value});
 busy(false); closeModal(); toast("User created ✓"); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
+}
+/* v76: passwords ab hashed — Admin reset + apna change */
+async function pwResetUser(un){
+const p1=prompt("'"+un+"' ka naya password (kam se kam 6 characters):"); if(p1===null) return; if(String(p1).length<6) return toast("Kam se kam 6 characters.");
+busy(true,"Password set…"); try{ await gsRun("pwReset",[un,p1]); busy(false); toast("Password set ✓ — "+un+" ko naya password bata do"); }catch(e){ busy(false); toast(e.message); }
+}
+function openPwChange(){
+openModal("🔑 Apna password badlo", `<div class="form-grid"><div class="full"><label>Purana password</label><input type="password" id="pw-old" autocomplete="current-password"></div>
+<div><label>Naya password</label><input type="password" id="pw-new" autocomplete="new-password"></div><div><label>Naya password dobara</label><input type="password" id="pw-new2" autocomplete="new-password"></div></div>
+<p class="muted" style="margin-top:.4rem">Kam se kam 6 characters. Password ab encrypted (hashed) save hota hai — koi bhi, Admin bhi, ise padh nahi sakta; bhool jao to Admin naya set karega.</p>
+<div style="margin-top:.8rem"><button class="btn" onclick="pwChangeSave()">Save</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+}
+async function pwChangeSave(){
+const o=$("pw-old").value, n=$("pw-new").value, n2=$("pw-new2").value;
+if(n.length<6) return toast("Naya password kam se kam 6 characters."); if(n!==n2) return toast("Dono naye password same nahi hain.");
+busy(true,"Password badal raha hai…"); try{ await gsRun("pwChange",[o,n]); busy(false); closeModal(); toast("Password badal gaya ✓"); }catch(e){ busy(false); toast(e.message); }
 }
 async function toggleUser(uid){
 const u=DB.Users.find(x=>x.UserID===uid);
@@ -4814,7 +4831,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v75 — voucher date rule (aaj/kal), party view";
+window._BUILD = "BUILD v76 — password hashing";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
