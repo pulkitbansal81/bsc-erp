@@ -572,12 +572,18 @@ return `<div class="card"><div class="section-h"><h3>📝 Sales Orders (${open.l
 <div class="muted">Sales Order = order mila, maal roka — stock mein minus, par dealer ke ledger mein NAHI. Maal final ho to "→ Sale Challan" banao, tab ledger mein aayega aur Pending Dispatch mein chala jayega.</div></div>
 ${tagBar}
 ${open.length? `<div class="tbl-wrap"><table><tr><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th>Delivery</th><th>Tag</th><th>Comments</th><th class="r">Value</th><th></th></tr>
-${open.map(v=>`<tr><td><b>${esc(v.vno)}</b>${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.src_est)}<br>${esc(v.customer_name||"")}</div>`:""}<div class="muted" style="font-size:.68rem">👤 ${esc(v.created_by||"")}</div></td><td>${fmtDate(v.vdate)}</td><td><b>${esc(v.party_name)}</b></td><td class="muted" style="font-size:.75rem;max-width:260px">${(v.items||[]).map(i=>esc(i.item_name)+" ×"+qn(i.qty)+(i.narration?" <i>("+esc(i.narration)+")</i>":"")).join(", ")}</td><td>${wsDtypePill(v.delivery_type)}</td><td><select style="padding:.25rem .3rem;font-size:.8rem;width:auto" onchange="wsSoTagSet('${v.vno}',this.value)">${TAGS.map(t=>`<option ${tagOf(v)===t?'selected':''}>${t}</option>`).join("")}</select></td><td class="muted" style="font-size:.78rem;max-width:200px">${esc(v.notes||"")}${v.src_est&&v.delivery_address?`<div>📍 ${esc(v.delivery_address)}${v.delivery_phone?" · 📞 "+esc(v.delivery_phone):""}</div>`:""}</td><td class="r">${v.src_est?`<b>${money((v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0)-num(v.retail_discount))}</b><div class="muted" style="font-size:.68rem">customer rate${num(v.retail_discount)?" · disc "+money(v.retail_discount):""}</div>`:money(v.grand_total)}</td>
+${open.map(v=>`<tr><td><b>${esc(v.vno)}</b>${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.src_est)}<br>${esc(v.customer_name||"")}</div>`:""}<div class="muted" style="font-size:.68rem">👤 ${esc(v.created_by||"")}</div></td><td>${fmtDate(v.vdate)}</td><td><b>${esc(v.party_name)}</b></td><td class="muted" style="font-size:.75rem;max-width:260px">${wsSoItemsCell(v)}</td><td>${wsDtypePill(v.delivery_type)}</td><td><select style="padding:.25rem .3rem;font-size:.8rem;width:auto" onchange="wsSoTagSet('${v.vno}',this.value)">${TAGS.map(t=>`<option ${tagOf(v)===t?'selected':''}>${t}</option>`).join("")}</select></td><td class="muted" style="font-size:.78rem;max-width:200px">${esc(v.notes||"")}${v.src_est&&v.delivery_address?`<div>📍 ${esc(v.delivery_address)}${v.delivery_phone?" · 📞 "+esc(v.delivery_phone):""}</div>`:""}</td><td class="r">${v.src_est?`<b>${money((v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0)-num(v.retail_discount))}</b><div class="muted" style="font-size:.68rem">customer rate${num(v.retail_discount)?" · disc "+money(v.retail_discount):""}</div>`:money(v.grand_total)}</td>
 <td style="white-space:nowrap"><button class="btn small ghost" title="Dealer ko bhejne ke liye order confirmation message" onclick="wsSoCopyMsg('${v.vno}')">📋 Copy msg</button> <button class="btn small" onclick="wsHoldToSale('${v.vno}')">→ Sale Challan</button>
 <button class="btn small dark" onclick="wsOpenVoucher('HOLD', wsVouchers('HOLD').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>
 <button class="btn small ghost" onclick="wsViewVoucher('${v.vno}')">View</button>
 <button class="btn small danger ghost" onclick="wsCancelV('${v.vno}')">✖</button></td></tr>`).join("")}</table></div>`
 : `<div class="card empty">"${esc(curTag)}" tag mein koi sales order nahi.</div>`}`;
+}
+function wsSoItemsCell(v){ // v74: pehle 2 items + "+N more" (click → poori list wahin khul jaati hai)
+const its=(v.items||[]); const line=i=>`<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><b>${esc(i.item_name)}</b> <span class="muted">×${qn(i.qty)}${i.narration?" · <i>"+esc(i.narration)+"</i>":""}</span></div>`;
+if(its.length<=3) return its.map(line).join("");
+const id="soi-"+String(v.vno).replace(/\W/g,"");
+return `<div id="${id}">${its.slice(0,2).map(line).join("")}<a href="javascript:void 0" style="font-size:.78rem;font-weight:700" onclick="event.stopPropagation();this.parentNode.innerHTML=this.parentNode.dataset.full;">… +${its.length-2} more items</a></div>`.replace(`<div id="${id}">`,`<div id="${id}" data-full="${esc(its.map(line).join(""))}">`);
 }
 function wsDtypePill(t){ t=String(t||""); if(!t) return '<span class="muted">—</span>'; const m=/pick|self/i.test(t)?["Self Pickup","p-warn"]:/hold/i.test(t)?["Hold","p-bad"]:["Delivery","p-ok"]; return `<span class="pill ${m[1]}" style="font-size:.68rem">${m[0]}</span>`; }
 function wsSoMsgText(v){ // v59: dealer ko order confirmation
@@ -1284,5 +1290,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v22 — ledger marks";
+window._WS_BUILD="WS v23 — SO items compact";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
