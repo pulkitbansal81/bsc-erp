@@ -230,7 +230,7 @@ ${list.map(v=>`<tr class="${v.status==='Cancelled'?'muted':''}"><td><b>${esc(v.v
 <td class="muted" style="max-width:260px;font-size:.75rem">${(v.items||[]).map(i=>esc(i.item_name)+" ×"+i.qty).join(", ")}</td>
 <td class="r"><b>${T==="PURCHASE"?"—":money(v.grand_total)}</b></td><td>${esc(v.status)}</td>
 <td style="white-space:nowrap"><button class="btn small ghost" onclick="wsViewVoucher('${v.vno}')">View</button>
-${v.status==='Active'?`<button class="btn small dark" onclick="wsOpenVoucher('${T}', wsVouchers('${T}').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>`:""}
+${v.status==='Active'&&wsCanEditV(v)?`<button class="btn small dark" onclick="wsOpenVoucher('${T}', wsVouchers('${T}').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>`:""}
 ${T!=="PURCHASE"?`<button class="btn small ghost" onclick="wsPrintVoucher('${v.vno}')">🖨</button>`:""}
 ${v.status==='Active'?`<button class="btn small danger" onclick="wsCancelV('${v.vno}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`:`<div class="card empty">Abhi koi ${label} nahi.</div>`}`;
@@ -249,7 +249,7 @@ openModal(editing? "✎ Edit "+hold.vno+" — "+ttl : (hold&&!opts.prefill?"Sale
 <div><label>${isP?"Supplier":"Dealer"} <span class="req">*</span> <span class="muted" style="text-transform:none">(type karo)</span></label>
 <div class="ws-ta"><input id="wsv-party-in" autocomplete="off" placeholder="${isP?'Supplier':'Dealer'} type karo…" value="${party?esc((wsPartyByCode(party)||{}).name||''):''}" oninput="wsPartySuggest(this)" onblur="setTimeout(()=>wsSugHide('wsv-party-sug'),200)" style="width:100%;box-sizing:border-box;padding:.5rem"><div class="ws-sug" id="wsv-party-sug"></div></div>
 <input type="hidden" id="wsv-party" value="${party||''}"></div>
-<div><label>Date</label><input type="date" id="wsv-date" value="${editing&&hold&&hold.vdate? String(hold.vdate).slice(0,10) : todayStr()}"></div>
+<div><label>Date</label><input type="date" id="wsv-date" ${wsDateAttr()} value="${editing&&hold&&hold.vdate? String(hold.vdate).slice(0,10) : todayStr()}"></div>
 </div>
 <div id="wsv-crinfo" class="muted" style="margin:.3rem 0"></div>
 <div id="wsv-rows"></div>
@@ -420,7 +420,7 @@ ${num(v.disc_pct)?`<tr><td colspan="4" class="r">Discount ${num(v.disc_pct)}%</t
 ${v.notes?`<div class="muted" style="margin-top:.4rem">Notes: ${esc(v.notes)}</div>`:''}
 <div class="muted" style="margin-top:.4rem">By ${esc(v.created_by)} · ${esc(String(v.created_at).slice(0,16).replace("T"," "))}</div>
 <div style="margin-top:.8rem">${v.vtype!=="PURCHASE"?`<button class="btn" onclick="wsPrintVoucher('${v.vno}')">🖨 Print</button>`:""}
-${(v.status==="Active"||v.status==="Open")&&v.vtype!=="OPENING"&&wsCan(v.vtype==="PURCHASE"?"purchase":v.vtype==="SRETURN"?"sreturn":v.vtype==="HOLD"?"sorder":"sale")?`<button class="btn dark" onclick="closeModal();${v.vtype==="SALE"?`window._wsTab='sale';wsSaleEditStart(wsVouchers('SALE').find(x=>x.vno==='${v.vno}'));render()`:`wsOpenVoucher('${v.vtype}', wsVouchers('${v.vtype}').find(x=>x.vno==='${v.vno}'), {edit:true})`}">✎ Edit</button>`:""}
+${(v.status==="Active"||v.status==="Open")&&v.vtype!=="OPENING"&&wsCanEditV(v)&&wsCan(v.vtype==="PURCHASE"?"purchase":v.vtype==="SRETURN"?"sreturn":v.vtype==="HOLD"?"sorder":"sale")?`<button class="btn dark" onclick="closeModal();${v.vtype==="SALE"?`window._wsTab='sale';wsSaleEditStart(wsVouchers('SALE').find(x=>x.vno==='${v.vno}'));render()`:`wsOpenVoucher('${v.vtype}', wsVouchers('${v.vtype}').find(x=>x.vno==='${v.vno}'), {edit:true})`}">✎ Edit</button>`:""}
 ${v.vtype==="HOLD"&&v.status==="Open"?`<button class="btn" onclick="closeModal();wsHoldToSale('${v.vno}')">→ Sale banao</button>`:""}
 ${v.status==="Active"||v.status==="Open"?`<button class="btn danger ghost" onclick="closeModal();wsCancelV('${v.vno}')">✖ Cancel</button>`:""}</div>`);
 }
@@ -476,7 +476,7 @@ return `<div class="card" style="max-width:980px;padding-top:0">
 <span style="margin-left:.4rem"><span class="muted">Sno.</span> <b>${list.length-window._wsS.idx}</b> / ${list.length}</span></div>
 <div><span class="muted">V.No</span> <b style="font-size:1.2rem">${esc(v.vno)}</b> ${v.status==="Cancelled"?'<span class="pill p-bad">CANCELLED</span>':''} &nbsp; <span class="muted">Date</span> <b>${fmtDate(v.vdate)}</b></div>
 </div>
-<div class="rowline"><span>Party (${esc(v.party_code)})</span><b>${esc(v.party_name)} · ${esc(p.phone||"")}</b></div>
+<div class="rowline"><span>Party</span><b>${esc(v.party_name)}${p.phone?" · "+esc(p.phone):""}</b></div>
 ${wsRetailLine(v)}
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item Name</th><th>Batch</th><th>WH</th><th class="r">Qnty</th><th>Per</th><th class="r">Rate</th><th class="r">Amount</th></tr>
 ${(v.items||[]).map(i=>`<tr><td>${esc(i.item_code)}</td><td><b>${esc(i.item_name)}</b>${i.narration?'<div class="muted" style="font-size:.74rem;font-style:italic">'+esc(i.narration)+'</div>':''}</td><td><b>${esc(i.batch||"—")}</b></td><td>${esc(wsWhName(i.warehouse_code))}</td><td class="r">${qn(i.qty)}</td><td>${esc(i.unit||"Box")}</td><td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td></tr>`).join("")}
@@ -493,7 +493,7 @@ ${(v.delivery_address||v.delivery_phone||v.notes)?`<div class="rowline"><span>De
 <div class="toolbar" style="margin-top:.7rem;border-top:1px solid var(--line);padding-top:.6rem;flex-wrap:wrap">
 <button class="btn ghost" onclick="window._wsS.mode='list';render()">☰ List</button>
 <button class="btn" onclick="wsSaleEditStart(null);render()">＋ ADD</button>
-${v.status==="Active"?`<button class="btn dark" onclick="wsSaleEditStart(wsVouchers('SALE')[window._wsS.idx]);render()">✎ EDIT</button>`:""}
+${v.status==="Active"&&wsCanEditV(v)?`<button class="btn dark" onclick="wsSaleEditStart(wsVouchers('SALE')[window._wsS.idx]);render()">✎ EDIT</button>`:""}
 <button class="btn ghost" onclick="wsPrintVoucher('${v.vno}')">🖨 PRINT</button>
 ${v.status==="Active"&&v.dispatch_status!=="Dispatched"?`<button class="btn" style="background:var(--ok)" onclick="wsDispatchModal('${v.vno}')">🚚 Update Dispatch</button>`:""}
 ${v.status==="Active"?`<button class="btn small danger ghost" style="margin-left:auto" onclick="wsCancelV('${v.vno}')">✖ Cancel voucher</button>`:""}
@@ -520,7 +520,7 @@ setTimeout(()=>{ wsRenderRows(); wsPartyPick(); },0);
 return `<div class="card" style="max-width:980px">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:.4rem;border-bottom:2px solid var(--brand);padding-bottom:.5rem;margin-bottom:.6rem">
 <div><b style="font-size:1.1rem">${editing? "✎ EDIT — "+editing : fromHold? "Sales Order "+fromHold+" → SALE CHALLAN" : "＋ NEW SALE CHALLAN"}</b></div>
-<div><input type="date" id="wsv-date" value="${esc(window._wsSDate||todayStr())}" style="padding:.3rem"></div>
+<div><input type="date" id="wsv-date" ${wsDateAttr()} value="${esc(window._wsSDate||todayStr())}" style="padding:.3rem"></div>
 </div>
 <div class="form-grid">
 <div class="full"><label>Dealer <span class="req">*</span> <span class="muted" style="text-transform:none">(type karo — suggestions aayenge)</span></label>
@@ -574,7 +574,7 @@ ${tagBar}
 ${open.length? `<div class="tbl-wrap"><table><tr><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th>Delivery</th><th>Tag</th><th>Comments</th><th class="r">Value</th><th></th></tr>
 ${open.map(v=>`<tr><td><b>${esc(v.vno)}</b>${v.src_est?`<div style="font-size:.7rem">🏪 ${esc(v.src_est)}<br>${esc(v.customer_name||"")}</div>`:""}<div class="muted" style="font-size:.68rem">👤 ${esc(v.created_by||"")}</div></td><td>${fmtDate(v.vdate)}</td><td><b>${esc(v.party_name)}</b></td><td class="muted" style="font-size:.75rem;max-width:260px">${wsSoItemsCell(v)}</td><td>${wsDtypePill(v.delivery_type)}</td><td><select style="padding:.25rem .3rem;font-size:.8rem;width:auto" onchange="wsSoTagSet('${v.vno}',this.value)">${TAGS.map(t=>`<option ${tagOf(v)===t?'selected':''}>${t}</option>`).join("")}</select></td><td class="muted" style="font-size:.78rem;max-width:200px">${esc(v.notes||"")}${v.src_est&&v.delivery_address?`<div>📍 ${esc(v.delivery_address)}${v.delivery_phone?" · 📞 "+esc(v.delivery_phone):""}</div>`:""}</td><td class="r">${v.src_est?`<b>${money((v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0)-num(v.retail_discount))}</b><div class="muted" style="font-size:.68rem">customer rate${num(v.retail_discount)?" · disc "+money(v.retail_discount):""}</div>`:money(v.grand_total)}</td>
 <td style="white-space:nowrap"><button class="btn small ghost" title="Dealer ko bhejne ke liye order confirmation message" onclick="wsSoCopyMsg('${v.vno}')">📋 Copy msg</button> <button class="btn small" onclick="wsHoldToSale('${v.vno}')">→ Sale Challan</button>
-<button class="btn small dark" onclick="wsOpenVoucher('HOLD', wsVouchers('HOLD').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>
+${wsCanEditV(v)?`<button class="btn small dark" onclick="wsOpenVoucher('HOLD', wsVouchers('HOLD').find(x=>x.vno==='${v.vno}'), {edit:true})">✎ Edit</button>`:""}
 <button class="btn small ghost" onclick="wsViewVoucher('${v.vno}')">View</button>
 <button class="btn small danger ghost" onclick="wsCancelV('${v.vno}')">✖</button></td></tr>`).join("")}</table></div>`
 : `<div class="card empty">"${esc(curTag)}" tag mein koi sales order nahi.</div>`}`;
@@ -585,6 +585,9 @@ if(its.length<=3) return its.map(line).join("");
 const id="soi-"+String(v.vno).replace(/\W/g,"");
 return `<div id="${id}">${its.slice(0,2).map(line).join("")}<a href="javascript:void 0" style="font-size:.78rem;font-weight:700" onclick="event.stopPropagation();this.parentNode.innerHTML=this.parentNode.dataset.full;">… +${its.length-2} more items</a></div>`.replace(`<div id="${id}">`,`<div id="${id}" data-full="${esc(its.map(line).join(""))}">`);
 }
+function wsTomorrowStr(){ const d=new Date(todayStr()+"T00:00:00"); d.setDate(d.getDate()+1); const z=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate()); }
+function wsDateAttr(){ return isAdmin()? "" : `min="${todayStr()}" max="${wsTomorrowStr()}"`; } // v75: non-admin sirf aaj/kal
+function wsCanEditV(v){ return isAdmin() || String((v&&v.vdate)||"").slice(0,10) >= todayStr(); } // v75: purani date edit sirf Admin
 function wsDtypePill(t){ t=String(t||""); if(!t) return '<span class="muted">—</span>'; const m=/pick|self/i.test(t)?["Self Pickup","p-warn"]:/hold/i.test(t)?["Hold","p-bad"]:["Delivery","p-ok"]; return `<span class="pill ${m[1]}" style="font-size:.68rem">${m[0]}</span>`; }
 function wsSoMsgText(v){ // v59: dealer ko order confirmation
 const lines=(v.items||[]).map(i=>`${i.item_name} - ${num(i.qty)} ${i.unit||"Box"}${i.narration?" ("+i.narration+")":""}`).join("\n");
@@ -1290,5 +1293,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v23 — SO items compact";
+window._WS_BUILD="WS v24 — voucher date rule";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

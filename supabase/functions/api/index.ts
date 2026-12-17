@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v22 — Supabase (ledger marks)";
+const SERVER_BUILD = "srv sb-v23 — Supabase (voucher date rule)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -760,6 +760,21 @@ async function updateSched(id: string, changes: Record<string, unknown>) {
 }
 
 // ---------- WHOLESALE (proper tables; Admin-only v1) ----------
+// v75: voucher date rule — Admin: koi bhi date; baaki: sirf aaj ya kal (IST) issue, aur sirf aaj/future wale voucher edit
+function wsDateOk(d: string): boolean { const t = todayIST(); const tm = new Date(Date.parse(t + "T00:00:00Z") + 86400000).toISOString().slice(0, 10); return d === t || d === tm; }
+function wsGuardCreateDate(ur: { role: string }, v: Record<string, unknown>) {
+  if (isAdminRole(ur.role)) return;
+  const d = S(v.vdate || "").slice(0, 10) || todayIST();
+  if (!wsDateOk(d)) throw new Error("Voucher sirf aaj ya kal ki date ka ban sakta hai (" + d + " nahi) — purani date ke liye Admin se kaho");
+}
+async function wsGuardEditDate(ur: { role: string }, vno: string, v: Record<string, unknown>) {
+  if (isAdminRole(ur.role)) return;
+  const { data } = await SB.from("ws_vouchers").select("vdate").eq("vno", vno).maybeSingle();
+  const old = S(data?.vdate || "").slice(0, 10);
+  if (old && old < todayIST()) throw new Error("Purani date (" + old + ") ka voucher edit nahi kar sakte — sirf Admin");
+  const nd = S(v.vdate || "").slice(0, 10);
+  if (nd && !wsDateOk(nd)) throw new Error("Date sirf aaj ya kal ki rakh sakte ho (" + nd + " nahi)");
+}
 async function wsRpc(name: string, args: Record<string, unknown>) {
   const { data, error } = await SB.rpc(name, args);
   if (error) throw new Error(error.message.replace(/^[^:]*: /, ""));
@@ -1070,11 +1085,11 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPermsList": { await requireOwner(ctx); const rows = await usersRows(); const users = rows.slice(1).filter((r) => S(r[1]) && !isAdminRole(S(r[4]))).map((r) => ({ name: S(r[1]), username: S(r[2]), role: S(r[4]), branch: S(r[9]), active: S(r[7] || "Active") !== "Inactive", defaults: wsRoleDefaults(S(r[4])) })); const saved = await wsRpc("ws_perms_all", {}); return { users, saved, tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS }; }
       case "wsPermsSet": { await requireOwner(ctx); return await wsRpc("ws_perms_set", { p_user: S(args?.[0]), p_tabs: args?.[1] || [], p_rights: args?.[2] || [], p_by: ur.name }); }
       case "wsMasterSave": return await wsMasterSave(S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ur.name);
-      case "wsVoucher": { const r = await wsRpc("ws_post_voucher", { p_v: { ...(args?.[0] as Record<string, unknown>), created_by: ur.name }, p_items: args?.[1] }); return r; }
+      case "wsVoucher": { const v0 = (args?.[0] || {}) as Record<string, unknown>; wsGuardCreateDate(ur, v0); const r = await wsRpc("ws_post_voucher", { p_v: { ...v0, created_by: ur.name }, p_items: args?.[1] }); return r; }
       case "wsCancel": return await wsRpc("ws_cancel_voucher", { p_vno: S(args?.[0]), p_by: ur.name });
-      case "wsEdit": return await wsRpc("ws_edit_voucher", { p_vno: S(args?.[0]), p_v: { ...(args?.[1] as Record<string, unknown>) }, p_items: args?.[2] });
+      case "wsEdit": { const v1 = (args?.[1] || {}) as Record<string, unknown>; await wsGuardEditDate(ur, S(args?.[0]), v1); return await wsRpc("ws_edit_voucher", { p_vno: S(args?.[0]), p_v: { ...v1 }, p_items: args?.[2] }); }
       case "wsDispatch": return await wsRpc("ws_set_dispatch", { p_vno: S(args?.[0]), p_status: S(args?.[1]), p_auto: S(args?.[2]), p_notes: S(args?.[3]) });
-      case "wsHoldConvert": return await wsRpc("ws_convert_hold", { p_hold: S(args?.[0]), p_v: { ...(args?.[1] as Record<string, unknown>), created_by: ur.name }, p_items: args?.[2] });
+      case "wsHoldConvert": { const v1 = (args?.[1] || {}) as Record<string, unknown>; wsGuardCreateDate(ur, v1); return await wsRpc("ws_convert_hold", { p_hold: S(args?.[0]), p_v: { ...v1, created_by: ur.name }, p_items: args?.[2] }); }
       case "wsPay": return await wsPaySave((args?.[0] || {}) as Record<string, unknown>, ur.name);
       case "wsPayBatch": { const rows = ((args?.[0] || []) as Record<string, unknown>[]).map((x) => ({ ...x, created_by: ur.name })); return await wsRpc("ws_post_payments", { p_rows: rows }); }
       case "wsPayCancel": return await wsRowCancel("ws_payments", "pno", S(args?.[0]), ur.name);
