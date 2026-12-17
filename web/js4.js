@@ -1233,7 +1233,7 @@ const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno);
 if(!v){ toast("Dobara load karke try karo."); return; }
 if(mode===true) mode=1; if(mode===false) mode=0;
 const withPrice=mode>0, cust=mode===2;
-const title=v.vtype==="SALE"?(cust?"SALE CHALLAN":"SALE VOUCHER"):v.vtype==="SRETURN"?"SALE RETURN":v.vtype==="HOLD"?(cust?"ESTIMATE / ORDER":"HOLD ORDER"):v.vtype;
+const title=v.vtype==="SALE"?"ESTIMATE":v.vtype==="SRETURN"?"SALE RETURN":v.vtype==="HOLD"?"SALES ORDER":v.vtype; // v71.1: sale print par "ESTIMATE"
 const rate=i=> cust? num(i.retail_price) : num(i.price);
 const cItems=(v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0);
 const itemsTotal= cust? cItems : num(v.items_total);
