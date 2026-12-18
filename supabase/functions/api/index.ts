@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v28 — Supabase (item merge/review)";
+const SERVER_BUILD = "srv sb-v29 — Supabase (pcs/box, samp map)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1120,7 +1120,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
   }
   if (fn === "wsPayApprove") { const ur = await requireOwner(ctx); return await wsRpc("ws_approve_payment", { p_pno: S(args?.[0]), p_by: ur.name }); }
   // ---- v48: Retail estimate ↔ Wholesale Sales Order (har logged-in user; dealer = user ki branch se) ----
-  if (fn.startsWith("estWs") || fn === "sampWsSo" || fn === "wsPartiesLite") { // v72.1: sampling → SO bhi yahin (har logged-in user)
+  if (fn.startsWith("estWs") || fn === "sampWsSo" || fn === "wsPartiesLite" || fn === "wsSampMapAll" || fn === "wsSampMapSet") { // v72.1: sampling → SO bhi yahin (har logged-in user)
     const ur = await userRec(ctx.u);
     const dealer = isAdminRole(ur.role) ? null : /civil/i.test(ur.branch) ? { code: "BSCL", name: "BS, CL" } : /hambran/i.test(ur.branch) ? { code: "BSHR", name: "BS, HR" } : null;
     switch (fn) {
@@ -1134,6 +1134,8 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
         return await wsRpc("ws_so_from_estimate", { p_est: S(args?.[0]), p_party_code: dealer.code, p_v: v, p_items: args?.[2] || [] });
       }
       case "wsPartiesLite": return await wsRpc("ws_parties_lite", {}); // v72: koi bhi logged-in (sampling → SO dealer chunne ke liye)
+      case "wsSampMapAll": return await wsRpc("ws_samp_map_all", {}); // v84
+      case "wsSampMapSet": return await wsRpc("ws_samp_map_set", { p_rows: args?.[0] || [], p_by: ur.name });
       case "sampWsSo": { // v72: sampling sheet → wholesale Sales Order
         const v = { ...((args?.[2] || {}) as Record<string, unknown>), created_by: ur.name };
         const r = await wsRpc("ws_so_from_sampling", { p_samp: S(args?.[0]), p_party: S(args?.[1]), p_v: v, p_items: args?.[3] || [] });

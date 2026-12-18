@@ -1739,7 +1739,7 @@ const all=allRows.filter(s=> spf==="pending" ? !["Dispatched","Rejected"].includ
 const cnt={pending:allRows.filter(s=>!["Dispatched","Rejected"].includes(s.Status)).length, done:allRows.filter(s=>s.Status==="Dispatched").length, rej:allRows.filter(s=>s.Status==="Rejected").length};
 const filterBar=`<div class="tabs" style="margin-bottom:.6rem"><button class="tab ${spf==='pending'?'on':''}" onclick="window._spF='pending';render()">⏳ Samples pending (${cnt.pending})</button><button class="tab ${spf==='done'?'on':''}" onclick="window._spF='done';render()">✅ Completed (${cnt.done})</button><button class="tab ${spf==='rej'?'on':''}" onclick="window._spF='rej';render()">❌ Rejected (${cnt.rej})</button></div>`;
 let sections="";
-const newBtn=`<div class="toolbar"><button class="btn" onclick="openSampForm()">＋ New sampling request</button></div>${filterBar}`; // v33: MA + Admin + CRM Wholesale; v33.1 filter
+const newBtn=`<div class="toolbar"><button class="btn" onclick="openSampForm()">＋ New sampling request</button>${sampCanMap()?` <button class="btn ghost" onclick="sampMapScreen()" title="Kit designs ko Item Master se jodo">🔗 Item mapping</button>`:""}</div>${filterBar}`; // v33: MA + Admin + CRM Wholesale; v33.1 filter
 if(view==="ma"){
 const mine=all.filter(s=>s.MA===USER.Name);
 sections=`${newBtn}${mine.length? mine.map(s=>sampCard(s,"ma")).join("") : `<div class="card empty">No sampling requests yet. When you get an order in the market, raise the request here.</div>`}`;
@@ -1899,40 +1899,104 @@ ${s.SamplesList?`<div class="muted" style="margin-top:.4rem;font-size:.8rem">�
 renderSsItems();
 }
 /* v72: Sampling sheet → wholesale Sales Order (dispatch manager challan bana sake) */
+/* v84: Sampling sheet → wholesale Sales Order — RESOLVE screen: har design ↔ master item (mapping yaad rehti hai), pcs → box */
+function sampCanMap(){ return isAdmin() || /purchase/i.test(String(USER&&USER.Role||"")) || /wholesale/i.test(String(USER&&USER.Role||"")) || (window._wsTabs||[]).length>0; }
 async function sampMakeSO(id){
 const s=sampRows().find(x=>x.SampID===id); if(!s) return;
-const items=sampSheetItems(s).map(x=>({name:String(x.de||"").trim(), qty:num(x.q)||1, price:num(x.r), co:x.co})).filter(x=>x.name);
-if(!items.length) return toast("Sheet mein koi item nahi.");
-busy(true,"Dealer list…");
-let parties=[], so=null;
-try{ const r=await Promise.all([gsRun("wsPartiesLite",[]), gsRun("estWsSoInfo",[[id]])]); parties=r[0]||[]; so=(r[1]||[])[0]||null; }catch(e){ busy(false); return toast(e.message); }
+const lines=sampSheetItems(s).map(x=>({co:String(x.co||"").trim(), de:String(x.de||"").trim(), pcs:num(x.q)||1, rate:num(x.r)})).filter(x=>x.de);
+if(!lines.length) return toast("Sheet mein koi item nahi.");
+busy(true,"Items, dealers, mapping…");
+let parties=[], so=null, maps=[];
+try{ const r=await Promise.all([gsRun("wsPartiesLite",[]), gsRun("estWsSoInfo",[[id]]), gsRun("wsSampMapAll",[]), wsLiteLoad(true)]); parties=r[0]||[]; so=(r[1]||[])[0]||null; maps=r[2]||[]; }catch(e){ busy(false); return toast(e.message); }
 busy(false);
-if(so){ return openModal("📦 Sales Order — "+id, `<p>Is sampling sheet ka Sales Order pehle se bana hai: <b>${esc(so.vno)}</b> (${esc(so.status)}${so.converted_to?" → "+esc(so.converted_to):""}).</p><p class="muted">Dispatch manager Wholesale → Sales Orders mein se challan banayega.</p><div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`); }
-const dn=String(s.DealerName||"").trim().toLowerCase();
-const norm=t=>String(t||"").toLowerCase().replace(/^m\/s\.?\s*/,"").replace(/[^a-z0-9]/g,"");
-let best=parties.find(p=>norm(p.name)===norm(dn)) || parties.find(p=>norm(p.name).includes(norm(dn).slice(0,8)) && norm(dn).length>=5) || null;
-const disc=num(s.Charges);
-openModal("📦 Make Sales Order — "+id, `<div class="muted" style="font-size:.78rem">Sampling sheet ke items wholesale Sales Order (HOLD) ban jayenge — Dispatch manager Wholesale → Sales Orders se seedha Sale Challan bana sakega. Jo design wholesale item master mein nahi hai, wo "Special" item ke roop mein ban jayega.</div>
-<div class="form-grid" style="margin-top:.6rem">
-<div class="full"><label>Dealer (wholesale party) <span class="req">*</span></label><select id="sso-party"><option value="">— select —</option>${parties.map(p=>`<option value="${esc(p.code)}" ${best&&best.code===p.code?'selected':''}>${esc(p.name)}</option>`).join("")}</select>${best?"":`<div class="muted" style="font-size:.74rem;color:var(--warn)">"${esc(s.DealerName)}" party list mein nahi mila — khud chuno (ya pehle Wholesale → Masters mein party add karo).</div>`}</div>
-<div><label>Discount %</label><input type="number" id="sso-disc" value="${disc}" min="0" max="100"></div>
+if(so){ return openModal("📦 Sales Order — "+id, `<p>Is sampling sheet ka Sales Order pehle se bana hai: <b>${esc(so.vno)}</b> (${esc(so.status)}${so.converted_to?" → "+esc(so.converted_to):""}).</p><div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`); }
+const items=window._wsLite||[]; const byCode={}; items.forEach(x=>byCode[x.code]=x);
+const mk=k=>k.toLowerCase();
+const mapOf={}; maps.forEach(m=>{ mapOf[mk(m.category+"||"+m.design)]=m.item_code; mapOf[mk("*||"+m.design)]=m.item_code; });
+window._soRes = lines.map(l=>{
+let code=mapOf[mk(l.co+"||"+l.de)]||mapOf[mk("*||"+l.de)]||""; let st="map";
+if(!code){ const g=sampDesignGuess(l.de, items); code=g.code; st=g.st; }
+return Object.assign({}, l, {code, st, ppb:""});
+});
+window._soParties=parties;
+const dn=String(s.DealerName||"").trim();
+const best=parties.find(p=>itmNorm(p.name)===itmNorm(dn)) || itmSearch(dn, parties, p=>p.name, p=>p.code, 1)[0] || null;
+openModal("📦 Make Sales Order — "+id, `<div class="muted" style="font-size:.78rem">Har sheet item ke saamne Item Master ka item: 🟢 pehle se yaad / exact · 🟡 andaza (check karo) · 🔴 nahi mila (dhoondo ya "naya Spl"). Pcs apne aap box mein convert honge (Pcs/Box se). Confirm karte hi mapping yaad ho jaati hai — agli baar seedha 🟢.</div>
+<div class="form-grid" style="margin-top:.5rem">
+<div class="full"><label>Dealer (wholesale party) <span class="req">*</span></label><select id="sso-party"><option value="">— select —</option>${parties.map(p=>`<option value="${esc(p.code)}" ${best&&best.code===p.code?'selected':''}>${esc(p.name)}</option>`).join("")}</select></div>
+<div><label>Discount %</label><input type="number" id="sso-disc" value="${num(s.Charges)}" min="0" max="100"></div>
 <div><label>Delivery type</label><select id="sso-dtype"><option>Delivery</option><option>Self Pickup</option></select></div>
 <div class="full"><label>Notes</label><input id="sso-notes" value="${esc(s.SheetComments||"")}" placeholder="optional"></div></div>
-<div class="tbl-wrap" style="margin-top:.6rem"><table><tr><th>Item</th><th class="r">Qty (pcs)</th><th class="r">Rate</th><th class="r">Amount</th></tr>
-${items.map(x=>`<tr><td><b>${esc(x.name)}</b>${x.co&&x.co!==SS_CUSTOM_CO?` <span class="muted">· ${esc(x.co)}</span>`:""}</td><td class="r">${x.qty}</td><td class="r">${money(x.price)}</td><td class="r">${money(x.qty*x.price)}</td></tr>`).join("")}
-<tr style="border-top:2px solid var(--brand)"><td><b>TOTAL</b></td><td class="r"><b>${items.reduce((t,x)=>t+x.qty,0)}</b></td><td></td><td class="r"><b>${money(items.reduce((t,x)=>t+x.qty*x.price,0))}</b></td></tr></table></div>
-<div style="margin-top:.8rem"><button class="btn" style="background:var(--ok)" onclick="sampMakeSOSave('${id}')">✅ Sales Order banao</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
-window._sampSOItems=items;
+<div class="tbl-wrap" style="margin-top:.6rem;max-height:55vh;overflow:auto"><table><thead style="position:sticky;top:0"><tr><th></th><th>Sheet item (kit)</th><th>→ Item Master</th><th class="r">Pcs</th><th class="r" title="Pcs per box">Pcs/Box</th><th class="r">₹/pc</th><th class="r">Amount</th></tr></thead><tbody id="sso-rows"></tbody></table></div>
+<div id="sso-sum" class="muted" style="margin-top:.4rem"></div>
+<div style="margin-top:.8rem"><button class="btn" style="background:var(--ok)" onclick="sampMakeSOSave('${id}')">✅ Confirm → Sales Order banao</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+sampResDraw();
 }
+function sampDesignGuess(de, items){ // v84: kit design "12X24 MONOLITH BEIGE(5 PCS)" → master "MONOLITH BEIGE": size prefix + (N pcs) hata ke dhoondo
+const clean=String(de||"").replace(/\(\s*\d+\s*pcs?\s*\)/ig," ").replace(/^\s*\d+\s*[x×*]\s*\d+\s*/i," ").replace(/\s+/g," ").trim();
+let ex=items.find(x=>itmNorm(x.name)===itmNorm(de)) || (clean && items.find(x=>itmNorm(x.name)===itmNorm(clean))); if(ex) return {code:ex.code, st:"exact"};
+let g=itmSearch(de, items, x=>x.name, x=>x.code, 1)[0] || (clean? itmSearch(clean, items, x=>x.name, x=>x.code, 1)[0] : null); if(g) return {code:g.code, st:"guess"};
+return {code:"", st:"none"}; }
+function sampResPpb(r){ if(!r.code) return 0; const it=(window._wsLite||[]).find(x=>x.code===r.code)||{}; return num(it.ppb)||0; }
+function sampResDraw(){
+const R=window._soRes||[]; const tb=$("sso-rows"); if(!tb) return; let tot=0, bad=0;
+tb.innerHTML=R.map((r,i)=>{ const it=r.code? ((window._wsLite||[]).find(x=>x.code===r.code)||{}) : null; const ppb=num(r.ppb)||sampResPpb(r);
+const dot=r.st==="none"&&!r.code?"🔴":(r.st==="guess"?"🟡":"🟢"); const amt=r.pcs*r.rate; tot+=amt; if(!r.code&&!r.newName) bad++;
+return `<tr style="${r.st==='none'&&!r.code?'background:#FFF3F3':r.st==='guess'?'background:#FFFBE6':''}"><td>${dot}</td><td><b>${esc(r.de)}</b><div class="muted" style="font-size:.72rem">${esc(r.co)}</div></td>
+<td><input list="sso-dl-${i}" id="sso-in-${i}" autocomplete="off" value="${esc(it?it.name+" ["+it.code+"]":(r.newName?"＋ naya: "+r.newName:""))}" placeholder="item dhoondo…" style="min-width:240px" oninput="sampResType(${i},this)" onchange="sampResPick(${i},this.value)"><datalist id="sso-dl-${i}"></datalist>
+<div style="font-size:.72rem;margin-top:2px"><a href="javascript:void 0" onclick="sampResNew(${i})">＋ naya Spl item banao</a></div></td>
+<td class="r"><input type="number" step="any" value="${r.pcs}" style="width:70px;text-align:right" oninput="window._soRes[${i}].pcs=num(this.value);sampResSum()"></td>
+<td class="r">${ppb>0 && !(r.ppb)? `<b>${qn(ppb)}</b>` : `<input type="number" step="any" value="${r.ppb||""}" placeholder="?" style="width:64px;text-align:right;${!(ppb>0)?'border-color:var(--bad)':''}" oninput="window._soRes[${i}].ppb=this.value">`}</td>
+<td class="r"><input type="number" step="any" value="${r.rate}" style="width:80px;text-align:right" oninput="window._soRes[${i}].rate=num(this.value);sampResSum()"></td>
+<td class="r" id="sso-amt-${i}">${money(amt)}</td></tr>`; }).join("");
+sampResSum();
+}
+function sampResSum(){ const R=window._soRes||[]; let t=0,p=0; R.forEach((r,i)=>{ const a=r.pcs*r.rate; t+=a; p+=r.pcs; const el=$("sso-amt-"+i); if(el) el.textContent=money(a); }); const el=$("sso-sum"); if(el) el.innerHTML=`${R.length} items · <b>${qn(p)} pcs</b> · total <b>${money(t)}</b> (discount alag)`; }
+function sampResType(i, el){ const q=el.value; if(q.length<2) return; const hits=itmSearch(q, window._wsLite||[], x=>x.name, x=>x.code, 10); const dl=$("sso-dl-"+i); if(dl) dl.innerHTML=hits.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]">${esc(x.cat||"")}${x.ppb?" · "+qn(x.ppb)+" pcs/box":""}</option>`).join(""); }
+function sampResPick(i, v){ const m=String(v||"").match(/\[([A-Z0-9-]+)\]\s*$/); const R=window._soRes[i]; if(m && (window._wsLite||[]).some(x=>x.code===m[1])){ R.code=m[1]; R.st="pick"; R.newName=""; R.ppb=""; } else if(!String(v||"").trim()){ R.code=""; R.st="none"; } sampResDraw(); }
+function sampResNew(i){ const R=window._soRes[i]; const nm=prompt("Naya Spl item ka naam (Item Master mein yahi naam jaayega):", R.de); if(!nm) return; const ex=(window._wsLite||[]).find(x=>itmNorm(x.name)===itmNorm(nm)); if(ex){ R.code=ex.code; R.st="exact"; R.newName=""; toast("Ye item pehle se hai — select ho gaya."); } else { R.code=""; R.newName=nm.trim(); R.st="new"; } if(!R.ppb){ const g=String(R.de).match(/\((\d+)\s*PCS?\)/i); if(g) R.ppb=g[1]; } sampResDraw(); }
 async function sampMakeSOSave(id){
 const s=sampRows().find(x=>x.SampID===id); if(!s) return;
 const party=$("sso-party").value; if(!party) return toast("Dealer chuno.");
-const items=(window._sampSOItems||[]).map(x=>({name:x.name, qty:x.qty, price:x.price, unit:"Pcs", narration:(x.co&&x.co!==SS_CUSTOM_CO)?x.co:""}));
+const R=window._soRes||[]; const items=[];
+for(const r of R){ if(!(r.pcs>0)) continue;
+if(!r.code && !r.newName) return toast('"'+r.de+'" ke liye item chuno ya "naya Spl item" banao.');
+const ppb=num(r.ppb)||sampResPpb(r); if(!(ppb>0)) return toast('"'+r.de+'" ka Pcs/Box bharo (kitne pcs ka ek box).');
+items.push({item_code:r.code||"", name:r.newName||"", pcs:r.pcs, pc_price:r.rate, ppb:num(r.ppb)||undefined, design:r.de, category:r.co, narration:(r.co&&r.co!==SS_CUSTOM_CO)?r.co:""}); }
+if(!items.length) return toast("Koi item nahi.");
 busy(true,"Sales Order ban raha hai…");
-try{ const r=await gsRun("sampWsSo",[id, party, {disc_pct:num($("sso-disc").value), delivery_type:$("sso-dtype").value, notes:$("sso-notes").value.trim(), customer_name:"Sample kit · MA "+(s.MA||"")}, items]); busy(false);
-openModal("Sales Order ban gaya ✓", `<p style="margin:.4rem 0">Sales Order <b style="font-size:1.2rem">${esc(r.vno)}</b> — ${items.length} items · ${money(r.grand_total)}</p><p class="muted">Dispatch manager Wholesale → Sales Orders mein dekh kar "→ Sale Challan" bana lega. Sheet ke saath link ho gaya (${esc(id)}).</p><div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`); }
+try{ const r=await gsRun("sampWsSo",[id, party, {disc_pct:num($("sso-disc").value), delivery_type:$("sso-dtype").value, notes:$("sso-notes").value.trim(), customer_name:"Sample kit · MA "+(s.MA||"")}, items]); busy(false); wsLiteLoad(true);
+openModal("Sales Order ban gaya ✓", `<p style="margin:.4rem 0">Sales Order <b style="font-size:1.2rem">${esc(r.vno)}</b> — ${items.length} items · ${money(r.grand_total)}</p><p class="muted">Pcs box mein convert ho gaye (SO line par "N pcs" likha hai). Mapping yaad ho gayi — agli sheet mein ye designs seedha 🟢 aayenge. Dispatch manager Wholesale → Sales Orders se challan banayega.</p><div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`); }
 catch(e){ busy(false); toast(e.message); }
 }
+/* v84: Kit design ↔ Item mapping screen (Admin / Purchase / wholesale users) */
+async function sampMapScreen(){
+busy(true,"Mapping load…"); let maps=[]; try{ const r=await Promise.all([gsRun("wsSampMapAll",[]), wsLiteLoad(true)]); maps=r[0]||[]; }catch(e){ busy(false); return toast(e.message); } busy(false);
+const master=ssMasterRows(); const items=window._wsLite||[]; const mapOf={}; maps.forEach(m=>mapOf[(m.category+"||"+m.design).toLowerCase()]=m);
+window._smRows=master.map(r=>{ const m=mapOf[(r.Company+"||"+r.Design).toLowerCase()]; let code=m?m.item_code:"", st=m?"map":"none"; if(!code){ const g=sampDesignGuess(r.Design, items); code=g.code; st=g.st; } return {co:r.Company, de:r.Design, rate:r.Rate, code, st, dirty:false}; });
+window._smQ="";
+openModal("🔗 Sampling kit ↔ Item Master mapping", `<div class="muted" style="font-size:.78rem">${master.length} designs. 🟢 saved · 🟢 exact (naam same) · 🟡 andaza · 🔴 nahi mila. "Sab exact save karo" se 100% match ek click mein save; 🟡 ko check karke sahi item chuno, phir Save.</div>
+<div style="display:flex;gap:.5rem;align-items:center;margin-top:.5rem;flex-wrap:wrap"><input placeholder="kit / design / item search…" oninput="window._smQ=this.value;sampMapDraw()" style="max-width:280px"><select onchange="window._smF=this.value;sampMapDraw()"><option value="">Sab</option><option value="none">🔴 nahi mila</option><option value="guess">🟡 andaza</option><option value="exact">🟢 exact (unsaved)</option><option value="map">🟢 saved</option></select><span id="sm-cnt" class="muted" style="font-size:.78rem"></span>
+<span style="margin-left:auto"><button class="btn small ghost" onclick="sampMapSaveExact()">✓ Sab exact save karo</button> <button class="btn small" onclick="sampMapSaveAll()">💾 Save changes</button></span></div>
+<div class="tbl-wrap" style="margin-top:.5rem;max-height:60vh;overflow:auto"><table><thead style="position:sticky;top:0"><tr><th></th><th>Kit</th><th>Design</th><th>→ Item Master</th><th class="r">Pcs/Box</th></tr></thead><tbody id="sm-rows"></tbody></table></div>
+<div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+try{ $("modal").style.maxWidth="1100px"; }catch(e){}
+sampMapDraw();
+}
+function sampMapDraw(){
+const q=String(window._smQ||"").toLowerCase(), f=window._smF||""; const R=window._smRows||[]; const items=window._wsLite||[];
+const rows=R.map((r,i)=>[r,i]).filter(([r])=>(!f||r.st===f||(f==="exact"&&r.st==="exact"&&!r.dirty)) && (!q || (r.co+" "+r.de+" "+((items.find(x=>x.code===r.code)||{}).name||"")).toLowerCase().includes(q)));
+const tb=$("sm-rows"); if(!tb) return; const cnt=$("sm-cnt"); if(cnt) cnt.textContent=rows.length+" / "+R.length;
+tb.innerHTML=rows.slice(0,400).map(([r,i])=>{ const it=items.find(x=>x.code===r.code); const dot=r.st==="none"?"🔴":r.st==="guess"?"🟡":"🟢";
+return `<tr style="${r.st==='none'?'background:#FFF3F3':r.st==='guess'?'background:#FFFBE6':''}"><td>${dot}${r.dirty?' <span class="muted" style="font-size:.7rem">●</span>':''}</td><td class="muted">${esc(r.co)}</td><td><b>${esc(r.de)}</b></td>
+<td><input list="sm-dl-${i}" autocomplete="off" value="${esc(it?it.name+" ["+it.code+"]":"")}" placeholder="item dhoondo…" style="min-width:260px" oninput="sampMapType(${i},this)" onchange="sampMapPick(${i},this.value)"><datalist id="sm-dl-${i}"></datalist></td>
+<td class="r">${it&&it.ppb?qn(it.ppb):'<span style="color:var(--bad)">?</span>'}</td></tr>`; }).join("")+(rows.length>400?`<tr><td colspan="5" class="muted">…${rows.length-400} aur — search/filter karo</td></tr>`:"");
+}
+function sampMapType(i, el){ const q=el.value; if(q.length<2) return; const hits=itmSearch(q, window._wsLite||[], x=>x.name, x=>x.code, 10); const dl=$("sm-dl-"+i); if(dl) dl.innerHTML=hits.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]">${esc(x.cat||"")}</option>`).join(""); }
+function sampMapPick(i, v){ const m=String(v||"").match(/\[([A-Z0-9-]+)\]\s*$/); const R=window._smRows[i]; if(m && (window._wsLite||[]).some(x=>x.code===m[1])){ R.code=m[1]; R.st="pick"; R.dirty=true; } else if(!String(v||"").trim()){ R.code=""; R.st="none"; R.dirty=true; } sampMapDraw(); }
+async function sampMapSaveRows(rows){ if(!rows.length) return toast("Kuch save karne ko nahi."); busy(true,"Saving mapping…"); try{ const r=await gsRun("wsSampMapSet",[rows.map(x=>({category:x.co, design:x.de, item_code:x.code}))]); busy(false); toast("Mapping saved ✓ ("+r.n+")"); rows.forEach(x=>{ x.dirty=false; x.st=x.code?"map":"none"; }); sampMapDraw(); }catch(e){ busy(false); toast(e.message); } }
+function sampMapSaveExact(){ sampMapSaveRows((window._smRows||[]).filter(r=>r.st==="exact" && r.code)); }
+function sampMapSaveAll(){ sampMapSaveRows((window._smRows||[]).filter(r=>r.dirty)); }
 /** Custom item — company list ke bahar wali item khud type karke add karo */
 const SS_CUSTOM_CO="Other Items";
 function ssAddCustom(){
@@ -4832,7 +4896,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v83 — smart item search, spl review, merge";
+window._BUILD = "BUILD v84 — pcs/box, sampling resolve + mapping";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
