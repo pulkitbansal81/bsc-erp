@@ -107,10 +107,12 @@ ${sec('whs','🏬 Warehouses ('+wsWhs().length+')',wsRight("wh.add")?'<button cl
 ${(()=>{ if(!isAdmin()) return ""; const spl=wsItems().filter(i=>i.special && (i.purchase_price==null || i.purchase_price==="")); return spl.length? sec('spl','⭐ Spl items — purchase price pending ('+spl.length+')','',`<div class="muted" style="font-size:.78rem">Retail estimate se "Add Spl Item" ke through bane items — purchase price aur sahi category bharo.</div>
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Added by</th><th></th></tr>
 ${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap">${wsRight("item.edit")?`<button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
-${sec('items','📦 Item Master ('+wsItems().length+')',(wsRight("item.add")?'<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> ':'')+(isAdmin()?'<button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>':''),`<input placeholder="Search item…" value="${esc(window._wsItQ||'')}" oninput="window._wsItQ=this.value;window._refocusId=this.id" id="ws-itq" onchange="render()" style="max-width:300px">
-<div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Unit</th><th class="r">SP1</th><th class="r">SP2</th>${isAdmin()?'<th class="r">Purchase ₹</th>':''}<th></th></tr>
-${(()=>{ const all=wsItems().filter(i=>!window._wsItQ || (i.name+i.code).toLowerCase().includes(window._wsItQ.toLowerCase())); window._wsItN=all.length; return (window._wsItAll? all : all.slice(0,100)); })().map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${isAdmin()?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${wsRight("item.edit")?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}
-</table>${!window._wsItAll && window._wsItN>100? `<div style="padding:.5rem"><button class="btn small ghost" onclick="window._wsItAll=true;render()">Sab dikhao (${window._wsItN} items) ▾</button> <span class="muted" style="font-size:.76rem">pehle 100 dikh rahe hain — ya upar search karo</span></div>`:""}</div>`)}
+${sec('items','📦 Item Master ('+wsItems().length+')',(wsRight("item.add")?'<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> ':'')+(isAdmin()?'<button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>':''),`<div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+<input placeholder="Search item / code…" value="${esc(window._wsItQ||'')}" oninput="wsItemsFilter(this.value,null)" id="ws-itq" style="max-width:300px">
+<select onchange="wsItemsFilter(null,this.value)" style="max-width:260px"><option value="">All categories</option>${wsCats().map(c=>`<option value="${esc(c.code)}" ${window._wsItCat===c.code?'selected':''}>${esc(c.name)}</option>`).join("")}</select>
+<span class="muted" id="ws-itn" style="font-size:.78rem"></span></div>
+<div class="tbl-wrap" style="max-height:70vh;overflow:auto;margin-top:.4rem"><table><thead style="position:sticky;top:0;z-index:2"><tr><th>Code</th><th>Item</th><th>Category</th><th>Unit</th><th class="r">SP1</th><th class="r">SP2</th>${isAdmin()?'<th class="r">Purchase ₹</th>':''}<th></th></tr></thead>
+<tbody id="ws-items-tb">${wsItemsRowsHtml()}</tbody></table></div>`)}
 ${sec('parties','👥 Party Master ('+wsParties().length+')',wsRight("party.add")?'<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>':'',`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
 ${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')" ${wsRight("party.edit")?"":'style="display:none"'}>✎</button>${wsRight("party.del")?`<button class="btn small danger ghost" title="Delete (sirf agar koi entry nahi)" onclick="wsDelParty('${p.code}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`)}`;
@@ -171,6 +173,18 @@ const rows=(window._wspRows||[]).filter(r=>wsItemByCode(r.code)); if(!rows.lengt
 busy(true,"Prices update…");
 try{ const r=await gsRun("wsPricesSet",[rows]); busy(false); closeModal(); toast(r.updated+" items ke prices update ✓"); try{ alog("ws_prices_xlsx", r.updated+" items"); }catch(_e){} wsReload(); }
 catch(e){ busy(false); toast(e.message); }
+}
+// v80: item master — sab items ek saath, search/category filter sirf table body update karta hai (poora page re-render nahi)
+function wsItemsRowsHtml(){
+const q=String(window._wsItQ||"").trim().toLowerCase(), cat=window._wsItCat||"";
+const all=wsItems().filter(i=>(!cat || i.category_code===cat) && (!q || (i.name+" "+i.code).toLowerCase().includes(q)));
+window._wsItN=all.length;
+const canE=wsRight("item.edit"), canD=wsRight("item.del"), adm=isAdmin();
+return all.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${adm?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${canE?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${canD?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Koi item nahi mila.</td></tr>`;
+}
+function wsItemsFilter(q, cat){
+if(q!==null && q!==undefined) window._wsItQ=q; if(cat!==null && cat!==undefined) window._wsItCat=cat;
+clearTimeout(window._wsItT); window._wsItT=setTimeout(()=>{ const tb=$("ws-items-tb"); if(tb){ tb.innerHTML=wsItemsRowsHtml(); const n=$("ws-itn"); if(n) n.textContent=window._wsItN+" items"; } }, 120);
 }
 function wsEditItem(code){
 const c=code? wsItemByCode(code):{};
@@ -1293,5 +1307,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v26 — item master show all";
+window._WS_BUILD="WS v27 — item master fast search";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
