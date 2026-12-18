@@ -279,7 +279,7 @@ function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
   if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS.slice() };
   if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
-  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","cat.add","party.add","stock.split"] };
+  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","item.edit","cat.add","party.add","stock.split"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
   return { tabs: [], rights: [] };
 }
