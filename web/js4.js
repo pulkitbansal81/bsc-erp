@@ -342,7 +342,8 @@ window._wsRows[i]._txt=el.value;
 const box=$("wsitem-sug-"+i); if(!box) return;
 if(q.length<1){ box.style.display="none"; window._wsRows[i].item_code=""; return; }
 const hits=wsItems().filter(x=>x.name.toLowerCase().includes(q)||x.code.toLowerCase().includes(q)).slice(0,14);
-box.innerHTML=hits.map(x=>`<div class="ws-sug-item" onmousedown="wsItemChoose(${i},'${x.code}')"><b>${esc(x.name)}</b> <span class="muted">${esc(x.code)}${x.sp1!=null?' · ₹'+x.sp1:''}</span></div>`).join("")||'<div class="ws-sug-item muted">koi match nahi</div>';
+const wh=(window._wsRows[i]&&window._wsRows[i].warehouse_code)||""; const isP=window._wsVT==="PURCHASE";
+box.innerHTML=hits.map(x=>{ const st=wsStockOf(x.code, wh||undefined); const sc=st>0?'var(--ok)':'var(--bad)'; return `<div class="ws-sug-item" onmousedown="wsItemChoose(${i},'${x.code}')" style="display:flex;justify-content:space-between;gap:.6rem"><span><b>${esc(x.name)}</b> <span class="muted">${esc(x.code)}${x.sp1!=null?' · ₹'+x.sp1:''}</span></span>${isP?"":`<span style="white-space:nowrap;font-weight:700;color:${sc}" title="Closing stock${wh?' ('+esc(wsWhName(wh))+')':''}">${qn(st)} ${esc(x.unit||"Box")}</span>`}</div>`; }).join("")||'<div class="ws-sug-item muted">koi match nahi</div>'; // v81: closing stock suggestion mein
 box.style.display="block";
 const exact=wsItems().find(x=>x.name.toLowerCase()===q);
 window._wsRows[i].item_code = exact? exact.code : "";
@@ -1307,5 +1308,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v27 — item master fast search";
+window._WS_BUILD="WS v28 — stock in item suggestions";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
