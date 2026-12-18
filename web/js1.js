@@ -102,7 +102,7 @@ google.script.run
 .withFailureHandler(e=>{
 const m=(e && e.message) || String(e);
 if(m.indexOf("SESSION")>-1){ alert(m.replace(/^.*SESSION:\s*/,"")+" — OK dabao, login page khulega."); location.reload(); return; }
-if(m.indexOf("PWFORCE")>-1){ window._pwForce=true; try{ openPwChange(true); }catch(_){ } rej(new Error(m.replace(/^.*PWFORCE:\s*/,""))); return; } // v77
+if(m.indexOf("PWFORCE")>-1){ window._pwForce=true; try{ const open=$("modal-scrim").classList.contains("on") && document.getElementById("pw-old"); if(!open) openPwChange(true); }catch(_){ } rej(new Error(m.replace(/^.*PWFORCE:\s*/,""))); return; } // v77.1: background calls (phase-2, logs) se modal dobara na bane — typing udti thi
 rej(new Error(m));
 })
 .api(fn, args||[], CRED);
@@ -257,7 +257,7 @@ $("su-role").textContent = USER.Role;
 $("su-av").innerHTML = USER.PhotoURL ? `<img src="${esc(photoURL(USER.PhotoURL))}" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(USER.Name))}'">` : esc(initials(USER.Name));
 ROUTE = defaultRoute();
 buildNav(); render();
-if(window._pwForce){ setTimeout(()=>openPwChange(true),300); } // v77: forced change — modal band nahi hota jab tak badla na ho
+if(window._pwForce){ window._p2=true; setTimeout(()=>openPwChange(true),300); } // v77: forced change — modal band nahi hota jab tak badla na ho; v77.1: phase-2 load skip (PWFORCE pe fail hota)
 else if(window._pwNotice){ setTimeout(()=>openModal("🔐 Security update", `<p style="margin:.3rem 0"><b>Kal (${esc(fmtDate(window._pwForceFrom))}) se login karte hi sabko naya password banana hoga</b> — Admin samet sab users ke liye, security ke liye.</p><p class="muted">Aaj hi badal lena chahte ho to sidebar mein <b>🔑 Password</b> dabao. Naya password kam se kam 6 characters, purane se alag.</p><div style="margin-top:.8rem"><button class="btn" onclick="closeModal();openPwChange()">🔑 Abhi badlo</button> <button class="btn ghost" onclick="closeModal()">Kal karunga</button></div>`),600); }
 if(!window._p2 && !isSwitchUser()){ window._p2T0=Date.now(); loadPhase2(); } // v27 phase-2 background
 scrWM(true); // v26.1: HAR user ke screen par halka naam (Admin bhi) — screenshot leak par pata chale kisne liya
