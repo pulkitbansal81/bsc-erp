@@ -3508,7 +3508,7 @@ async function pwChangeSave(){
 const o=$("pw-old").value, n=$("pw-new").value, n2=$("pw-new2").value;
 if(n.length<6) return toast("Naya password kam se kam 6 characters."); if(n!==n2) return toast("Dono naye password same nahi hain.");
 if(n===o) return toast("Naya password purane se alag rakho.");
-busy(true,"Password badal raha hai…"); try{ await gsRun("pwChange",[o,n]); busy(false); const wasForced=window._pwForce; window._pwForce=false; closeModal(); toast("Password badal gaya ✓ — agli baar naye password se login karna"); if(wasForced && !window._p2Done){ try{ loadPhase2(); }catch(_){ } } }catch(e){ busy(false); toast(e.message); }
+busy(true,"Password badal raha hai…"); try{ await gsRun("pwChange",[o,n]); busy(false); const wasForced=window._pwForce; window._pwForce=false; closeModal(); toast("Password badal gaya ✓ — agli baar naye password se login karna"); if(wasForced){ window._p2=false; window._p2Loading=false; try{ loadPhase2(); }catch(_){ } } }catch(e){ busy(false); toast(e.message); }
 }
 async function toggleUser(uid){
 const u=DB.Users.find(x=>x.UserID===uid);
