@@ -759,7 +759,7 @@ const opRows=rows.filter(r=>r.vtype==="OPENING");
 const open=opRows.reduce((a,r)=>a+num(r.qty),0);
 const mv=rows.filter(r=>r.vtype!=="OPENING");
 window._wsLedgerOpen=open;
-const opLines=opRows.map(r=>`<tr class="click" style="background:#F3F6FB;color:var(--mut);font-size:.8rem" onclick="wsViewVoucher('${r.vno}')"><td>${fmtDate(r.vdate)}</td><td>${esc(r.vno)}</td><td>${/^Batch split/.test(r.notes||"")?`⇄ Batch split${isAdmin()&&num(r.qty)<0?` <button class="btn small ghost" title="Split edit karo" onclick="event.stopPropagation();wsBatchSplitForm('${code}','${r.vno}')">✎</button>`:""}`:"Opening stock"}</td><td>${esc(wsWhName(r.warehouse_code))} · ${esc(r.batch||"—")}</td><td class="r">${q2(r.qty)}</td><td></td><td class="r">${num(r.price)?money(r.price):""}</td><td></td></tr>`).join("");
+const opLines=opRows.map(r=>`<tr class="click" style="background:#F3F6FB;color:var(--mut);font-size:.8rem" onclick="wsViewVoucher('${r.vno}')"><td>${fmtDate(r.vdate)}</td><td>${esc(r.vno)}</td><td>${/^Batch split/.test(r.notes||"")?`⇄ Batch split${wsRight("stock.split")&&num(r.qty)<0?` <button class="btn small ghost" title="Split edit karo" onclick="event.stopPropagation();wsBatchSplitForm('${code}','${r.vno}')">✎</button>`:""}`:"Opening stock"}</td><td>${esc(wsWhName(r.warehouse_code))} · ${esc(r.batch||"—")}</td><td class="r">${q2(r.qty)}</td><td></td><td class="r">${num(r.price)?money(r.price):""}</td><td></td></tr>`).join("");
 let bal=open, tIn=0, tOut=0;
 const lines=mv.map(r=>{
 const inn=num(r.delta)>0? num(r.delta):0, out=num(r.delta)<0? -num(r.delta):0;
@@ -777,7 +777,7 @@ return `<button class="btn small ghost" onclick="window._wsStItem='';window._wsL
 <div class="card" style="margin-top:.5rem">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;border-bottom:2px solid var(--brand);padding-bottom:.4rem;margin-bottom:.5rem">
 <b style="color:var(--bad);font-size:1.05rem">${esc(it.name||code)}</b>
-<span class="muted">CATEGORY: <b>${esc(wsCatName(it.category_code))}</b> · ITEMCODE: <b>${esc(code)}</b> · Opening: <b>${rows?q2(window._wsLedgerOpen||0):"…"}</b> · Closing: <b>${q2(wsStockOf(code))}</b> ${window.poItemStatusBtn?poItemStatusBtn(code):""} ${isAdmin()&&batches.length?`<button class="btn small ghost" title="Stock ko batches mein todo (Admin)" onclick="wsBatchSplitForm('${code}')">⇄ Batch split</button>`:""}</span>
+<span class="muted">CATEGORY: <b>${esc(wsCatName(it.category_code))}</b> · ITEMCODE: <b>${esc(code)}</b> · Opening: <b>${rows?q2(window._wsLedgerOpen||0):"…"}</b> · Closing: <b>${q2(wsStockOf(code))}</b> ${window.poItemStatusBtn?poItemStatusBtn(code):""} ${wsRight("stock.split")&&batches.length?`<button class="btn small ghost" title="Stock ko batches mein todo" onclick="wsBatchSplitForm('${code}')">⇄ Batch split</button>`:""}</span>
 </div>
 ${batches.length? `<div style="font-size:1rem;font-weight:700;margin-bottom:.6rem;line-height:1.7"><span class="muted" style="font-size:.78rem;font-weight:600">BATCHWISE STOCK:</span> ${batches.map(b=>`<span style="display:inline-block;background:var(--line);border-radius:6px;padding:.1rem .5rem;margin:.1rem .2rem 0 0">${esc(wsWhName(b.warehouse_code))} · ${esc(b.batch||"(no batch)")} = <span style="font-size:1.1rem">${q2(b.qty)}</span></span>`).join(" ")}</div>`:""}
 ${body}</div>`;
@@ -1027,8 +1027,8 @@ async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,
 
 /* ============================ RIGHTS (v57, Admin) ============================ */
 const WS_TAB_LABELS={approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
-const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"]];
-const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"]];
+const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"],["stock","Stock"]]; // v78: stock.split
+const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"],["split","Batch split"]];
 window._wsRL2=null;
 async function wsRightsLoad(force){ if(window._wsRL2 && !force) return; try{ window._wsRL2=await gsRun("wsPermsList",[]); }catch(e){ window._wsRL2={users:[],saved:{},tabs:[],rights:[],err:e.message}; } render(); }
 function wsRights(){
@@ -1293,5 +1293,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v24 — voucher date rule";
+window._WS_BUILD="WS v25 — batch split right";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v25 — Supabase (forced pw change)";
+const SERVER_BUILD = "srv sb-v26 — Supabase (batch split right)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -272,14 +272,14 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
 }
 // ---- v57: wholesale rights (per-user row, warna role defaults) ----
 const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights"];
-const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit","party.del"]; // v58.1: granular
+const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit","party.del","stock.split"]; // v58.1: granular · v78: stock.split (batch split)
 function wsHasRight(rights: string[], key: string): boolean { const [k] = key.split("."); return rights.includes(key) || rights.includes(k); } // purana "item" = sab
 function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   const r = S(role);
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
   if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS.slice() };
   if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
-  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","cat.add","party.add"] };
+  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","cat.add","party.add","stock.split"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
   return { tabs: [], rights: [] };
 }
@@ -291,7 +291,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsLedgerMark: "ledger", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
+  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -318,6 +318,7 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if (fn === "wsItemDelete" && !wsHasRight(perms.rights, "item.del")) throw new Error("Item delete ka right nahi hai");
   if (fn === "wsCatDelete" && !wsHasRight(perms.rights, "cat.del")) throw new Error("Category delete ka right nahi hai");
   if (fn === "wsPartyDelete" && !wsHasRight(perms.rights, "party.del")) throw new Error("Party delete ka right nahi hai");
+  if (fn === "wsBatchSplit" && !wsHasRight(perms.rights, "stock.split")) throw new Error("Batch split ka right nahi hai");
   if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
   if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
   if (fn === "wsMasterSave" && S(args?.[0]) === "party" && (args?.[1] as Record<string, unknown>)?.opening_balance !== undefined) { const o = args?.[1] as Record<string, unknown>; if (S(o.code)) delete o.opening_balance; } // v61: opening balance sirf Admin badle (naya party add par allowed)
@@ -1165,7 +1166,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsExpCats": return await wsRpc("ws_retail_exp_cats", {});
       case "wsLists": return await wsRpc("ws_lists", {}); // v50: vehicles / salary people
       case "wsPartyOpening": { await requireOwner(ctx); return await wsRpc("ws_party_opening_set", { p_code: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name, p_note: S(args?.[2]) }); } // v61
-      case "wsBatchSplit": { await requireOwner(ctx); return await wsRpc("ws_batch_split", { p: args?.[0] || {}, p_by: ur.name }); } // v66 Admin
+      case "wsBatchSplit": return await wsRpc("ws_batch_split", { p: args?.[0] || {}, p_by: ur.name }); // v66 Admin · v78: right stock.split
       case "wsJournal": { await requireOwner(ctx); return await wsRpc("ws_journal_post", { p_v: args?.[0] || {}, p_by: ur.name }); } // v64 Admin
       case "wsJournalCancel": { await requireOwner(ctx); return await wsRpc("ws_journal_cancel", { p_jno: S(args?.[0]), p_by: ur.name }); }
       case "wsPartyDelete": return await wsRpc("ws_party_delete", { p_code: S(args?.[0]), p_by: ur.name });
