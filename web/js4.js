@@ -104,9 +104,12 @@ const sec=(key,title,btn,body)=>`<div class="card" style="margin-top:.6rem;paddi
 return `${sec('cats','📁 Categories ('+wsCats().length+')',wsRight("cat.add")?'<button class="btn small" onclick="wsEditCat()">＋ Add</button>':'',`
 ${wsCats().map(c=>`<div class="rowline"><span>${esc(c.code)} <span class="muted" style="font-size:.7rem">· ${wsItems().filter(i=>i.category_code===c.code).length} items</span></span><b>${esc(c.name)} ${wsRight("cat.edit")?`<a href="javascript:void 0" onclick="wsEditCat('${c.code}')">✎</a> `:""}${wsRight("cat.del")?`<a href="javascript:void 0" style="color:var(--bad)" title="Delete (sirf khaali category)" onclick="wsDelCat('${c.code}')">✖</a>`:""}</b></div>`).join("")||'<div class="muted">Pehli category banao — har item kisi category ke under hi aayega.</div>'}`)}
 ${sec('whs','🏬 Warehouses ('+wsWhs().length+')',wsRight("wh.add")?'<button class="btn small" onclick="wsEditWh()">＋ Add</button>':'',`${wsWhs().map(w=>`<div class="rowline"><span>${esc(w.code)}</span><b>${esc(w.name)} ${wsRight("wh.edit")?`<a href="javascript:void 0" onclick="wsEditWh('${w.code}')">✎</a>`:""}</b></div>`).join("")||'<div class="muted">Kam se kam ek warehouse banao.</div>'}`)}
+${(()=>{ if(!wsRight("item.merge")) return ""; const rv=wsItems().filter(i=>i.review); return rv.length? sec('review','⚠ Naye Spl items — review ('+rv.length+')','',`<div class="muted" style="font-size:.78rem">Staff ne estimate/sampling se banaye. Har ek ke liye: sahi hai → <b>✓ OK</b>; galat spelling/duplicate → <b>⇄ Merge</b> asli item mein (saare records shift ho jaate hain).</div>
+<div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Added by</th><th></th></tr>
+${rv.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap"><button class="btn small" style="background:var(--ok)" onclick="wsItemReviewOk('${i.code}')">✓ OK</button> <button class="btn small dark" onclick="wsItemMergeForm('${i.code}')">⇄ Merge</button> ${wsRight("item.edit")?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
 ${(()=>{ if(!isAdmin()) return ""; const spl=wsItems().filter(i=>i.special && (i.purchase_price==null || i.purchase_price==="")); return spl.length? sec('spl','⭐ Spl items — purchase price pending ('+spl.length+')','',`<div class="muted" style="font-size:.78rem">Retail estimate se "Add Spl Item" ke through bane items — purchase price aur sahi category bharo.</div>
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Added by</th><th></th></tr>
-${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap">${wsRight("item.edit")?`<button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
+${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap">${wsRight("item.merge")?`<button class="btn small dark" title="Duplicate? asli item mein merge karo" onclick="wsItemMergeForm('${i.code}')">⇄</button> `:""}${wsRight("item.edit")?`<button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
 ${sec('items','📦 Item Master ('+wsItems().length+')',(wsRight("item.add")?'<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> ':'')+(isAdmin()?'<button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>':''),`<div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
 <input placeholder="Search item / code…" value="${esc(window._wsItQ||'')}" oninput="wsItemsFilter(this.value,null)" id="ws-itq" style="max-width:300px">
 <select onchange="wsItemsFilter(null,this.value)" style="max-width:260px"><option value="">All categories</option>${wsCats().map(c=>`<option value="${esc(c.code)}" ${window._wsItCat===c.code?'selected':''}>${esc(c.name)}</option>`).join("")}</select>
@@ -132,6 +135,25 @@ openModal(code?"Edit Warehouse":"Naya Warehouse", `
 /* v55: delete (sirf unused) + Excel se prices */
 async function wsDelItem(code){ const i=wsItemByCode(code)||{}; if(!confirm('"'+(i.name||code)+'" delete karna hai?\n(Agar kahin use hua hai — voucher/PO/estimate — to delete nahi hoga.)')) return;
 busy(true,"…"); try{ await gsRun("wsItemDelete",[code]); busy(false); toast("Item deleted ✓"); wsReload(); }catch(e){ busy(false); wsItemUsageShow(code, e.message); } } // v82.2: server error ka prefix kat jaata hai, isliye hamesha usage list dikhao
+async function wsItemReviewOk(code){ busy(true,"…"); try{ await gsRun("wsItemReviewOk",[code]); busy(false); toast("OK ✓"); wsReload(); }catch(e){ busy(false); toast(e.message); } }
+function wsItemMergeForm(code){ // v83: duplicate item → asli item mein merge
+const it=wsItemByCode(code)||{}; window._mgSrc=code; window._mgDst="";
+openModal("⇄ Merge — "+(it.name||code), `<div class="total-box" style="margin-top:0;border-left:4px solid var(--warn)"><b>${esc(it.name)}</b> <span class="muted">(${esc(code)})</span> ke saare records — sale/purchase/SO vouchers, PO, trips, retail estimates — jis item mein merge karoge usme chale jaayenge, aur ye item <b>delete</b> ho jaayega. Undo nahi hota.</div>
+<label style="margin-top:.6rem;display:block">Kisme merge karna hai? (asli item dhoondo)</label><input id="mg-q" placeholder="item naam / code…" autocomplete="off" oninput="wsItemMergeSearch(this.value)">
+<div id="mg-list" class="tbl-wrap" style="max-height:40vh;overflow:auto;margin-top:.4rem"></div>
+<div id="mg-pick" style="margin-top:.6rem"></div>`);
+wsItemMergeSearch(it.name||"");
+setTimeout(()=>{ const q=$("mg-q"); if(q){ q.focus(); } },50);
+}
+function wsItemMergeSearch(q){
+const src=window._mgSrc; const hits=itmSearch(q, wsItems().filter(x=>x.code!==src), x=>x.name, x=>x.code, 12);
+const box=$("mg-list"); if(!box) return;
+box.innerHTML=`<table>${hits.map(x=>`<tr class="click" onclick="wsItemMergePick('${x.code}')"><td><b>${esc(x.name)}</b>${x.special?' <span class="muted">· SPL</span>':''}${x.review?' <span class="muted">· ⚠ review</span>':''}</td><td class="muted">${esc(wsCatName(x.category_code))}</td><td class="muted">${esc(x.code)}</td><td class="r">${qn(wsStockOf(x.code))} ${esc(x.unit||"Box")}</td></tr>`).join("")||'<tr><td class="muted">koi match nahi — doosre shabd try karo</td></tr>'}</table>`;
+}
+function wsItemMergePick(dst){ window._mgDst=dst; const d=wsItemByCode(dst)||{}, s=wsItemByCode(window._mgSrc)||{}; const el=$("mg-pick"); if(!el) return;
+el.innerHTML=`<div class="total-box"><b>${esc(s.name)}</b> → <b style="color:var(--ok)">${esc(d.name)}</b> <span class="muted">(${esc(dst)})</span></div><div style="margin-top:.5rem"><button class="btn" style="background:var(--bad)" onclick="wsItemMergeGo()">⇄ Merge karo (pakka)</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`; }
+async function wsItemMergeGo(){ const src=window._mgSrc, dst=window._mgDst; if(!src||!dst) return; const d=wsItemByCode(dst)||{}; if(!confirm('Pakka? "'+((wsItemByCode(src)||{}).name)+'" ke saare records "'+d.name+'" mein jaayenge aur ye item delete hoga.')) return;
+busy(true,"Merge ho raha hai…"); try{ const r=await gsRun("wsItemMerge",[src,dst]); busy(false); closeModal(); toast(`Merge ✓ — vouchers ${r.vouchers}, PO ${r.po}, trips ${r.trips}, estimates ${r.estimates}`); window.WS=null; await wsLoad(true); render(); }catch(e){ busy(false); toast(e.message); } }
 async function wsItemUsageShow(code, msg){ // v82: kahan use hua — list + click to open
 const it=wsItemByCode(code)||{}; let rows=[];
 let err=""; busy(true,"Dhoondh raha hoon…"); try{ rows=await gsRun("wsItemUsage",[code])||[]; }catch(e){ err=e.message; } busy(false);
@@ -191,8 +213,8 @@ function wsItemsRowsHtml(){
 const q=String(window._wsItQ||"").trim().toLowerCase(), cat=window._wsItCat||"";
 const all=wsItems().filter(i=>(!cat || i.category_code===cat) && (!q || (i.name+" "+i.code).toLowerCase().includes(q)));
 window._wsItN=all.length;
-const canE=wsRight("item.edit"), canD=wsRight("item.del"), adm=isAdmin();
-return all.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${adm?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${canE?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${canD?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Koi item nahi mila.</td></tr>`;
+const canE=wsRight("item.edit"), canD=wsRight("item.del"), canM=wsRight("item.merge"), adm=isAdmin();
+return all.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${adm?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${canE?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${canM?`<button class="btn small ghost" title="Is item ko doosre item mein merge karo" onclick="wsItemMergeForm('${i.code}')">⇄</button>`:""}${canD?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Koi item nahi mila.</td></tr>`;
 }
 function wsItemsFilter(q, cat){
 if(q!==null && q!==undefined) window._wsItQ=q; if(cat!==null && cat!==undefined) window._wsItCat=cat;
@@ -353,7 +375,7 @@ const q=String(el.value||"").trim().toLowerCase();
 window._wsRows[i]._txt=el.value;
 const box=$("wsitem-sug-"+i); if(!box) return;
 if(q.length<1){ box.style.display="none"; window._wsRows[i].item_code=""; return; }
-const hits=wsItems().filter(x=>x.name.toLowerCase().includes(q)||x.code.toLowerCase().includes(q)).slice(0,14);
+const hits=itmSearch(q, wsItems(), x=>x.name, x=>x.code, 14); // v83: smart search
 const wh=(window._wsRows[i]&&window._wsRows[i].warehouse_code)||""; const isP=window._wsVT==="PURCHASE";
 box.innerHTML=hits.map(x=>{ const st=wsStockOf(x.code, wh||undefined); const sc=st>0?'var(--ok)':'var(--bad)'; return `<div class="ws-sug-item" onmousedown="wsItemChoose(${i},'${x.code}')" style="display:flex;justify-content:space-between;gap:.6rem"><span><b>${esc(x.name)}</b> <span class="muted">${esc(x.code)}${x.sp1!=null?' · ₹'+x.sp1:''}</span></span>${isP?"":`<span style="white-space:nowrap;font-weight:700;color:${sc}" title="Closing stock${wh?' ('+esc(wsWhName(wh))+')':''}">${qn(st)} ${esc(x.unit||"Box")}</span>`}</div>`; }).join("")||'<div class="ws-sug-item muted">koi match nahi</div>'; // v81: closing stock suggestion mein
 box.style.display="block";
@@ -1055,7 +1077,7 @@ async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,
 /* ============================ RIGHTS (v57, Admin) ============================ */
 const WS_TAB_LABELS={approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
 const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"],["stock","Stock"]]; // v78: stock.split
-const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"],["split","Batch split"]];
+const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"],["split","Batch split"],["merge","Merge"]];
 window._wsRL2=null;
 async function wsRightsLoad(force){ if(window._wsRL2 && !force) return; try{ window._wsRL2=await gsRun("wsPermsList",[]); }catch(e){ window._wsRL2={users:[],saved:{},tabs:[],rights:[],err:e.message}; } render(); }
 function wsRights(){
@@ -1320,5 +1342,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v29 — item usage list";
+window._WS_BUILD="WS v30 — smart search, review, merge";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

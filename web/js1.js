@@ -55,6 +55,21 @@ let USER = null;
 let CRED = null;
 let ROUTE = "dashboard";
 const $ = id => document.getElementById(id);
+/* v83: shared smart item search — words kisi bhi order, spaces/dash/case ignore, 2x4 = 2 X 4, 8' = 8ft, 1 akshar typo maaf */
+function itmNorm(t){ return String(t==null?"":t).toLowerCase().replace(/(\d)\s*[x×*]\s*(\d)/g,"$1x$2").replace(/(\d)\s*(ft|feet|')/g,"$1ft").replace(/[^a-z0-9]+/g," ").trim(); }
+function itmLev1(a,b){ // edit distance <= 1 ?
+if(a===b) return true; const la=a.length, lb=b.length; if(Math.abs(la-lb)>1) return false;
+let i=0,j=0,ed=0; while(i<la && j<lb){ if(a[i]===b[j]){i++;j++;continue;} if(++ed>1) return false; if(la>lb) i++; else if(lb>la) j++; else {i++;j++;} }
+return ed+(la-i)+(lb-j)<=1; }
+function itmScore(q, name, code){
+const nq=itmNorm(q); if(!nq) return 0; const nn=itmNorm(name), nc=String(code||"").toLowerCase(); const hay=nn+" "+nc; const nw=nn.split(" ");
+let sc=0; for(const w of nq.split(" ")){ if(!w) continue;
+if(nw.includes(w)||nc===w){ sc+=3; continue; } if(hay.includes(w)){ sc+=2; continue; }
+if(w.length>=3 && nw.some(x=>x.startsWith(w))){ sc+=1.5; continue; }
+if(w.length>=4 && nw.some(x=>x.length>=4 && itmLev1(w,x))){ sc+=1; continue; }
+return 0; }
+if(nn===nq) sc+=20; else if(nn.startsWith(nq)) sc+=5; return sc; }
+function itmSearch(q, items, getName, getCode, limit){ const out=[]; for(const x of items){ const sc=itmScore(q, getName(x), getCode?getCode(x):""); if(sc>0) out.push([sc,x]); } out.sort((a,b)=>b[0]-a[0]||String(getName(a[1])).localeCompare(String(getName(b[1])))); return out.slice(0,limit||14).map(x=>x[1]); }
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money = n => "₹" + (Number(n)||0).toLocaleString("en-IN",{maximumFractionDigits:2});
 const num = v => Number(v)||0;
@@ -1557,15 +1572,15 @@ const q = inp.value.trim().toLowerCase();
 const box = $("isugg-"+i); if(!box) return;
 if(!window._wsLite){ wsLiteLoad().then(()=>{ if(document.activeElement===inp) itemSearch(i,inp); }); box.innerHTML='<div class="muted">Item list load…</div>'; box.style.display="block"; return; }
 const words=q.split(/\s+/).filter(Boolean);
-const matches = q? window._wsLite.filter(x=>{ const n=String(x.name).toLowerCase()+" "+String(x.code).toLowerCase(); return words.every(w=>n.includes(w)); }).slice(0,10) : [];
+const matches = q? itmSearch(q, window._wsLite, x=>x.name, x=>x.code, 10) : []; // v83: smart search
 window._isugg = matches;
 // v54: apni branch ke godown (Stock Management) ke items bhi — chunne par stock us godown se minus hota hai (wholesale SO mein nahi jata)
 const _gset=new Set(myGodowns().map(g=>g.GodownID));
-const gmatches = q? (DB.StockItems||[]).filter(x=>_gset.has(x.GodownID) && words.every(w=>String(x.Name).toLowerCase().includes(w))).slice(0,6) : [];
+const gmatches = q? itmSearch(q, (DB.StockItems||[]).filter(x=>_gset.has(x.GodownID)), x=>x.Name, null, 6) : [];
 window._gsugg = gmatches;
 let s = gmatches.map((x,j)=>`<div onmousedown="pickGodownItem(${i},${j})" style="background:#FFF8E6">📦 ${esc(x.Name)} <span class="muted">· ${esc(gdName(x.GodownID))} · stock <b>${siClosing(x)}</b></span></div>`).join("");
-s += matches.map((x,j)=>`<div onmousedown="pickItem(${i},${j})">${esc(x.name)} <span class="muted">· ${esc(x.cat||"")}${x.special?" · SPL":""}</span></div>`).join("");
-if(q && !matches.some(x=>String(x.name).toLowerCase()===q))
+s += matches.map((x,j)=>`<div onmousedown="pickItem(${i},${j})">${esc(x.name)} <span class="muted">· ${esc(x.cat||"")}${x.special?" · SPL":""}${x.review?" · ⚠ review":""}</span></div>`).join("");
+if(q && !matches.some(x=>itmNorm(x.name)===itmNorm(q)))
 s += `<div class="addnew" onmousedown="addNewItemInline(${i})">＋ Add Spl Item “${esc(inp.value.trim())}” (wholesale list mein nahi hai)</div>`;
 box.innerHTML = s;
 box.style.display = s ? "block" : "none";
@@ -1583,9 +1598,18 @@ EST_ITEMS[i].ItemName = x.name; EST_ITEMS[i].WsCode = x.code; EST_ITEMS[i].Stk =
 renderItemRows();
 setTimeout(()=>{ const r=document.querySelectorAll("#es-items .item-row")[i]; const q=r&&r.querySelector('input[type=number]'); if(q) q.focus(); },30);
 }
-async function addNewItemInline(i){ // v48: "Spl item" — wholesale master mein special flag ke saath banta hai, Admin baad mein purchase price bharta hai
+async function addNewItemInline(i, force){ // v48: "Spl item" — wholesale master mein special flag ke saath banta hai · v83: pehle milte-julte items dikhao
 const name = String(EST_ITEMS[i].ItemName||"").trim(); if(!name) return;
-if(!confirm('"'+name+'" wholesale item list mein nahi hai.\n\nIse SPECIAL item ke roop mein add karna hai? (Admin baad mein iska purchase price bharega)')) return;
+if(!force){
+const sim = itmSearch(name, window._wsLite||[], x=>x.name, x=>x.code, 6);
+const simLoose = sim.length? sim : (window._wsLite||[]).filter(x=>{ const a=itmNorm(x.name).split(" "), b=itmNorm(name).split(" "); return b.filter(w=>w.length>=3 && a.some(y=>y.startsWith(w.slice(0,3)))).length>=Math.min(2,b.length); }).slice(0,6);
+window._splSim=simLoose;
+openModal("⚠ Spl item banane se pehle", `<p style="margin:.2rem 0"><b>"${esc(name)}"</b> list mein nahi mila.</p>
+${simLoose.length? `<p class="muted" style="font-size:.8rem">Ye milte-julte items pehle se hain — inme se hai to click karo (duplicate mat banao):</p>
+<div class="tbl-wrap"><table>${simLoose.map((x,j)=>`<tr class="click" onclick="pickSimItem(${i},${j})"><td><b>${esc(x.name)}</b></td><td class="muted">${esc(x.cat||"")}${x.special?" · SPL":""}</td><td class="muted">${esc(x.code)}</td></tr>`).join("")}</table></div>` : `<p class="muted">Koi milta-julta item nahi mila.</p>`}
+<p class="muted" style="font-size:.78rem;margin-top:.6rem">Naya Spl item Admin/Purchase ke paas <b>review</b> mein jaayega — spelling galat hui to wo merge kar denge.</p>
+<div style="margin-top:.6rem"><button class="btn ghost" onclick="closeModal()">✖ Wapas</button> <button class="btn" style="background:var(--warn)" onclick="closeModal();addNewItemInline(${i},true)">Nahi, ye sach mein naya item hai →</button></div>`);
+return; }
 busy(true,"Spl item add ho raha hai…");
 try{
 const r=await gsRun("estWsSpecial",[name, ""]);
@@ -1596,6 +1620,7 @@ toast(r.existing? "Item pehle se tha — select ho gaya ✓" : "Spl item added �
 busy(false);
 renderItemRows();
 }
+function pickSimItem(i,j){ const x=(window._splSim||[])[j]; if(!x) return; closeModal(); EST_ITEMS[i].ItemName=x.name; EST_ITEMS[i].WsCode=x.code; EST_ITEMS[i].Stk=false; EST_ITEMS[i].StkG=""; if(x.unit) EST_ITEMS[i].Unit=x.unit; renderItemRows(); toast("Item select ho gaya ✓"); }
 function addItemRow(){ EST_ITEMS.push({ItemName:"",Qty:"",Price:"",Src:"",Unit:"Box",WsCode:""}); renderItemRows(); }
 function calcEst(){
 const it = EST_ITEMS.reduce((s,x)=>s+num(x.Qty)*num(x.Price),0);
