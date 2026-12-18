@@ -219,8 +219,12 @@ const q=String(window._wsItQ||"").trim().toLowerCase(), cat=window._wsItCat||"";
 const all=wsItems().filter(i=>(!cat || i.category_code===cat) && (!q || (i.name+" "+i.code).toLowerCase().includes(q)));
 window._wsItN=all.length;
 const canE=wsRight("item.edit"), canD=wsRight("item.del"), canM=wsRight("item.merge"), adm=isAdmin();
-return all.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${(()=>{const p=wsPpb(i.code); return p>0? (i.pcs_per_box!=null&&i.pcs_per_box!==""? qn(p) : `<span class="muted">${qn(p)}</span>`) : '<span style="color:var(--bad)">—</span>';})()}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${adm?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${canE?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${canM?`<button class="btn small ghost" title="Is item ko doosre item mein merge karo" onclick="wsItemMergeForm('${i.code}')">⇄</button>`:""}${canD?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Koi item nahi mila.</td></tr>`;
+return all.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${canE?`<input type="number" step="any" value="${i.pcs_per_box==null?'':i.pcs_per_box}" placeholder="${(()=>{const c=wsCats().find(x=>x.code===i.category_code)||{}; return c.pcs_per_box?qn(c.pcs_per_box):'?';})()}" title="Is item ka Pcs/Box (khaali = category default). Likh ke Enter/Tab." style="width:62px;text-align:right;padding:.2rem .3rem;font-size:.85rem" onchange="wsPpbInline('${i.code}',this)">`:(()=>{const p=wsPpb(i.code); return p>0? qn(p) : '<span style="color:var(--bad)">—</span>';})()}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${adm?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${canE?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${canM?`<button class="btn small ghost" title="Is item ko doosre item mein merge karo" onclick="wsItemMergeForm('${i.code}')">⇄</button>`:""}${canD?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Koi item nahi mila.</td></tr>`;
 }
+async function wsPpbInline(code, el){ // v84.1: item master mein seedha pcs/box
+const v=el.value===""?0:num(el.value); el.style.background="#FFFBE6";
+try{ await gsRun("wsPpbSet",["item",code,v]); const it=wsItemByCode(code); if(it) it.pcs_per_box = v||null; el.style.background="#E8F7EC"; setTimeout(()=>el.style.background="",800); }
+catch(e){ el.style.background="#FDE2E2"; toast(e.message); } }
 function wsItemsFilter(q, cat){
 if(q!==null && q!==undefined) window._wsItQ=q; if(cat!==null && cat!==undefined) window._wsItCat=cat;
 clearTimeout(window._wsItT); window._wsItT=setTimeout(()=>{ const tb=$("ws-items-tb"); if(tb){ tb.innerHTML=wsItemsRowsHtml(); const n=$("ws-itn"); if(n) n.textContent=window._wsItN+" items"; } }, 120);
@@ -1353,5 +1357,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v31 — pcs/box";
+window._WS_BUILD="WS v32 — inline pcs/box";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
