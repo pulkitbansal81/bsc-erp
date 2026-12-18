@@ -134,13 +134,13 @@ async function wsDelItem(code){ const i=wsItemByCode(code)||{}; if(!confirm('"'+
 busy(true,"…"); try{ await gsRun("wsItemDelete",[code]); busy(false); toast("Item deleted ✓"); wsReload(); }catch(e){ busy(false); if(/use hua/.test(e.message)) wsItemUsageShow(code, e.message); else alert(e.message); } }
 async function wsItemUsageShow(code, msg){ // v82: kahan use hua — list + click to open
 const it=wsItemByCode(code)||{}; let rows=[];
-busy(true,"Dhoondh raha hoon…"); try{ rows=await gsRun("wsItemUsage",[code])||[]; }catch(e){} busy(false);
+let err=""; busy(true,"Dhoondh raha hoon…"); try{ rows=await gsRun("wsItemUsage",[code])||[]; }catch(e){ err=e.message; } busy(false);
 const lbl=r=>r.kind==="voucher"?({SALE:"Sale",SRETURN:"Sale Return",PURCHASE:"Purchase",HOLD:"Sales Order",OPENING:"Opening"}[r.sub]||r.sub):r.sub;
 const go=r=> r.kind==="voucher"? `closeModal();wsViewVoucher('${esc(r.ref)}')` : r.kind==="po"? `closeModal();window._wsTab='po';window._poTab='all';window._poQ='${esc(r.ref)}';render()` : r.kind==="trip"? `closeModal();window._wsTab='trips';render()` : `closeModal();if(window.openEstimate){ROUTE='estimates';render();openEstimate('${esc(r.ref)}')}`;
 openModal("✖ Delete nahi hua — "+(it.name||code), `<div class="total-box" style="margin-top:0;border-left:4px solid var(--bad)">${esc(msg||"")}</div>
 <p class="muted" style="font-size:.78rem">Ye item in jagah use hua hai — kisi par click karke kholo. Pehle wahan se hataoge tabhi item delete hoga. (Cancelled voucher mein bhi ho to bhi record rehta hai.)</p>
 <div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table><tr><th>Kahan</th><th>No.</th><th>Date</th><th>Party / Customer</th><th class="r">Qty</th><th>Status</th></tr>
-${rows.map(r=>`<tr class="click" onclick="${go(r)}"><td>${esc(lbl(r))}</td><td><b style="color:var(--brand)">${esc(r.ref)}</b></td><td>${r.d?fmtDate(r.d):""}</td><td>${esc(r.who||"")}</td><td class="r">${qn(r.qty)}</td><td>${esc(r.status||"")}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">list nahi mili</td></tr>'}</table></div>
+${rows.map(r=>`<tr class="click" onclick="${go(r)}"><td>${esc(lbl(r))}</td><td><b style="color:var(--brand)">${esc(r.ref)}</b></td><td>${r.d?fmtDate(r.d):""}</td><td>${esc(r.who||"")}</td><td class="r">${qn(r.qty)}</td><td>${esc(r.status||"")}</td></tr>`).join("")||`<tr><td colspan="6" class="muted">list nahi mili${err?" — "+esc(err):""}</td></tr>`}</table></div>
 <div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
 }
 async function wsDelParty(code){ const p=wsPartyByCode(code)||{}; if(!confirm('Party "'+(p.name||code)+'" delete karni hai?\n(Koi voucher/payment/opening ho to delete nahi hogi.)')) return;
