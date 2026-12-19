@@ -2044,6 +2044,9 @@ printHTML(html);
  *  wmText/wmWrap → har print/PDF par faint diagonal watermark "Naam · dd/mm/yyyy HH:mm".
  *  scrWM() → screen par halka naam (bank-app jaisa) — screenshot leak par pata chale kisne liya. */
 window._alQ=[];
+/* v85: JS error telemetry — browser ki galti AccessLog mein "jserr" ke roop mein aati hai (Admin → Access log), taaki bina screenshot ke bug dikhe */
+window.addEventListener("error", e=>{ try{ const m=(e.message||"")+" @"+String(e.filename||"").split("/").pop()+":"+(e.lineno||0); if(window._jsErrLast===m) return; window._jsErrLast=m; alog("jserr", (window._BUILD||"")+" · "+ROUTE+"/"+(window._wsTab||"")+" · "+m); }catch(_){ } });
+window.addEventListener("unhandledrejection", e=>{ try{ const m=String((e.reason&&e.reason.message)||e.reason||"").slice(0,200); if(!m||/SESSION|PWFORCE|Invalid credentials/.test(m)) return; alog("jserr", (window._BUILD||"")+" · "+ROUTE+"/"+(window._wsTab||"")+" · promise: "+m); }catch(_){ } });
 function alog(action, detail, count){
 try{ window._alQ.push([action, String(detail||"").slice(0,300), count||1]); clearTimeout(window._alT); window._alT=setTimeout(alFlush, 3000); }catch(e){}
 }
