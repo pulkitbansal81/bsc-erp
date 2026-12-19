@@ -406,7 +406,8 @@ const pref = window._wsVT==="PURCHASE" ? "SUPPLIER" : "CUSTOMER";
 const q=String(el.value||"").trim().toLowerCase();
 const box=$("wsv-party-sug"); if(!box) return;
 if(q.length<1){ box.style.display="none"; $("wsv-party").value=""; wsPartyPick(); return; }
-const hits=wsParties().filter(pp=>pp.name.toLowerCase().includes(q)||pp.code.toLowerCase().includes(q)).sort((a,b)=>(a.ptype===pref?0:1)-(b.ptype===pref?0:1)).slice(0,14);
+const adjOnly = window._wsVT==="SALE" && !isAdmin() && wsRight("sale.adjonly"); // v86
+const hits=wsParties().filter(pp=>!adjOnly || /stock\s*adj/i.test(pp.name)).filter(pp=>pp.name.toLowerCase().includes(q)||pp.code.toLowerCase().includes(q)).sort((a,b)=>(a.ptype===pref?0:1)-(b.ptype===pref?0:1)).slice(0,14);
 box.innerHTML=hits.map(pp=>`<div class="ws-sug-item" onmousedown="wsPartyChoose('${pp.code}')"><b>${esc(pp.name)}</b> <span class="muted">${esc(pp.code)}${pp.ptype!==pref?' · '+esc(pp.ptype):''}</span></div>`).join("")||'<div class="ws-sug-item muted">koi match nahi</div>';
 box.style.display="block";
 const exact=wsParties().find(pp=>pp.name.toLowerCase()===q);
@@ -1091,8 +1092,8 @@ async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,
 
 /* ============================ RIGHTS (v57, Admin) ============================ */
 const WS_TAB_LABELS={approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
-const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"],["stock","Stock"]]; // v78: stock.split
-const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"],["split","Batch split"],["merge","Merge"]];
+const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"],["stock","Stock"],["sale","Sale voucher"]]; // v78: stock.split · v86: sale.adjonly
+const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"],["split","Batch split"],["merge","Merge"],["adjonly","Sirf Stock Adj A/c"]];
 window._wsRL2=null;
 async function wsRightsLoad(force){ if(window._wsRL2 && !force) return; try{ window._wsRL2=await gsRun("wsPermsList",[]); }catch(e){ window._wsRL2={users:[],saved:{},tabs:[],rights:[],err:e.message}; } render(); }
 function wsRights(){
@@ -1357,5 +1358,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v32 — inline pcs/box";
+window._WS_BUILD="WS v33 — sale adj-only right";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

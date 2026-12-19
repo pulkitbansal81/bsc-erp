@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v29 — Supabase (pcs/box, samp map)";
+const SERVER_BUILD = "srv sb-v30 — Supabase (sale adj-only right)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -272,14 +272,15 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
 }
 // ---- v57: wholesale rights (per-user row, warna role defaults) ----
 const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights"];
-const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit","party.del","stock.split","item.merge"]; // v58.1: granular · v78: stock.split · v83: item.merge
+const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit","party.del","stock.split","item.merge","sale.adjonly"]; // v58.1: granular · v78: stock.split · v83: item.merge · v86: sale.adjonly (sale sirf Stock Adj A/c ko)
+const WS_ADJ_RE = /stock\s*adj/i; // v86: adjustment account party
 function wsHasRight(rights: string[], key: string): boolean { const [k] = key.split("."); return rights.includes(key) || rights.includes(k); } // purana "item" = sab
 function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   const r = S(role);
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
   if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS.slice() };
   if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
-  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters"], rights: ["item.add","item.edit","cat.add","party.add","stock.split","item.merge"] };
+  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters","sale"], rights: ["item.add","item.edit","cat.add","party.add","stock.split","item.merge","sale.adjonly"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
   return { tabs: [], rights: [] };
 }
@@ -314,6 +315,13 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
     need = vt === "PURCHASE" ? "purchase" : vt === "SRETURN" ? "sreturn" : vt === "HOLD" ? "sorder" : vt === "OPENING" ? "masters" : "sale";
   }
   if (need && !perms.tabs.includes(need)) throw new Error("Is kaam ka right nahi hai (" + need + ") — Admin se lo");
+  if (need === "sale" && wsHasRight(perms.rights, "sale.adjonly") && (fn === "wsVoucher" || fn === "wsEdit" || fn === "wsCancel" || fn === "wsHoldConvert")) { // v86: sale sirf Stock Adj A/c par
+    let pc = "";
+    if (fn === "wsVoucher" || fn === "wsHoldConvert") pc = S((args?.[fn === "wsVoucher" ? 0 : 1] as Record<string, unknown>)?.party_code);
+    else { const { data } = await SB.from("ws_vouchers").select("party_code").eq("vno", S(args?.[0])).maybeSingle(); pc = S(data?.party_code); }
+    const { data: pr } = await SB.from("ws_parties").select("name").eq("code", pc).maybeSingle();
+    if (!WS_ADJ_RE.test(S(pr?.name))) throw new Error("Tum sale voucher sirf Stock Adjustment A/c par bana/badal sakte ho (party naam mein 'Stock Adj' ho)");
+  }
   if (fn === "wsMasterSave") { const k = S(args?.[0]); const isEdit = !!S((args?.[1] as Record<string, unknown>)?.code); const need2 = k + (isEdit ? ".edit" : ".add"); if (!wsHasRight(perms.rights, need2)) throw new Error("Master right nahi hai: " + need2); }
   if (fn === "wsItemDelete" && !wsHasRight(perms.rights, "item.del")) throw new Error("Item delete ka right nahi hai");
   if (fn === "wsCatDelete" && !wsHasRight(perms.rights, "cat.del")) throw new Error("Category delete ka right nahi hai");
