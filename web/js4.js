@@ -927,8 +927,8 @@ const list=((WS&&WS.payments)||[]);
 return `<div class="card"><div class="section-h"><h3>＋ Payment Entry</h3><div class="ln"></div></div>
 <div class="muted">Ek-ek karke dealer add karo (salesman 5 dealer se laya to 5 add karo), phir neeche "Submit all".</div>
 <div class="form-grid">
-<div class="full"><label>Party <span class="req">*</span></label>
-<div class="ws-ta"><input id="wsp-party-in" autocomplete="off" placeholder="Party type karo…" oninput="wsPayPartySuggest(this)" onblur="setTimeout(()=>wsSugHide('wsp-party-sug'),200)" style="width:100%;box-sizing:border-box;padding:.5rem"><div class="ws-sug" id="wsp-party-sug"></div></div>
+<div class="full"><label>Party <span class="req">*</span> <button type="button" class="btn small ghost" style="margin-left:.4rem" title="Owner (malik) ne cashier ko cash diya (IN) ya liya (OUT)" onclick="wsPayPartyChoose('OWNER')">👤 Owner</button></label>
+<div class="ws-ta"><input id="wsp-party-in" autocomplete="off" placeholder="Party type karo… (ya 👤 Owner)" oninput="wsPayPartySuggest(this)" onblur="setTimeout(()=>wsSugHide('wsp-party-sug'),200)" style="width:100%;box-sizing:border-box;padding:.5rem"><div class="ws-sug" id="wsp-party-sug"></div></div>
 <input type="hidden" id="wsp-party"><div id="wsp-pbal" class="muted" style="font-size:.78rem"></div></div>
 <div><label>Direction</label><select id="wsp-dir" onchange="wsPaySrcFields()">
 <option value="IN">Receipt — payment aaya</option>
@@ -1225,7 +1225,7 @@ function wsCashBankSection(C){
 const B=C.bank||[], IN=B.filter(b=>b.kind==="IN"), OUT=B.filter(b=>b.kind==="OUT");
 const tin=IN.reduce((a,b)=>a+num(b.amount),0), tout=OUT.reduce((a,b)=>a+num(b.amount),0);
 const pill=sr=>`<span class="pill ${/gpay/i.test(sr)?'p-blue':/cheque/i.test(sr)?'p-warn':/card/i.test(sr)?'p-gray':'p-ok'}">${esc(sr)}</span>`;
-const row=b=>`<tr><td>${esc(b.t||"")}</td><td><b>${esc(b.who)}</b>${b.src==="ws_exp"?' <span class="pill p-gray" style="font-size:.6rem">Expense</span>':''}</td><td>${pill(b.source)}${b.check&&b.check!=="Approved"?'<div class="muted" style="font-size:.66rem">approval pending</div>':''}</td><td class="muted">${esc(b.detail||"—")}</td><td>${esc(b.by)}</td><td class="muted">${esc(b.ref)}</td><td class="r"><b>${money(b.amount)}</b></td></tr>`;
+const row=b=>`<tr><td>${esc(b.t||"")}</td><td><b>${esc(b.who)}</b>${b.src==="ws_exp"?' <span class="pill p-gray" style="font-size:.6rem">Expense</span>':''}</td><td>${pill(b.source)}${b.check&&b.check!=="Approved"?'<div class="muted" style="font-size:.66rem">approval pending</div>':''}</td><td class="muted">${esc(b.detail||"—")}</td><td>${esc(b.by)}</td><td class="muted">${esc(b.ref)}${wsCbEditBtns(b)}</td><td class="r"><b>${money(b.amount)}</b></td></tr>`;
 return `<div class="section-h"><h3>🏦 Bank / GPay received</h3><div class="ln"></div><span class="pill p-ok">Total: ${money(tin)} · ${IN.length} entries</span></div>
 <div class="tbl-wrap"><table><tr><th>Time</th><th>Party</th><th>Source</th><th>Detail</th><th>By</th><th>Ref</th><th class="r">Amount</th></tr>
 ${IN.map(row).join("")||'<tr><td colspan="7" class="empty">Is din koi Bank / GPay receipt nahi.</td></tr>'}</table></div>
@@ -1399,5 +1399,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v34 — admin pay/exp edit";
+window._WS_BUILD="WS v35 — owner cash, bank edit";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
