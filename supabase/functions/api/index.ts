@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v36.1 — Supabase (sample kit)";
+const SERVER_BUILD = "srv sb-v37 — Supabase (item photos/attrs)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -367,7 +367,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
+  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsItemPhoto: "masters", wsItemAttrs: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -405,6 +405,7 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if ((fn === "wsItemMerge" || fn === "wsItemReviewOk") && !wsHasRight(perms.rights, "item.merge")) throw new Error("Item merge ka right nahi hai");
   if (fn === "wsPpbSet" && !wsHasRight(perms.rights, S(args?.[0]) === "cat" ? "cat.edit" : "item.edit")) throw new Error("Edit ka right nahi hai");
   if (fn === "wsKitSet" && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
+  if ((fn === "wsItemPhoto" || fn === "wsItemAttrs") && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
   if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
   if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
   if (fn === "wsMasterSave" && S(args?.[0]) === "party" && (args?.[1] as Record<string, unknown>)?.opening_balance !== undefined) { const o = args?.[1] as Record<string, unknown>; if (S(o.code)) delete o.opening_balance; } // v61: opening balance sirf Admin badle (naya party add par allowed)
@@ -810,6 +811,46 @@ async function storageSave(folder: string, filename: string, dataUrl: string): P
   if (error) throw new Error("File save: " + error.message);
   const { data } = SB.storage.from(FILES_BUCKET).getPublicUrl(path);
   return data.publicUrl;
+}
+const PHOTO_BUCKET = "item-photos"; // v96: public bucket, items/<code>.webp
+let _photoBucketOk = false;
+async function photoBucket() {
+  if (_photoBucketOk) return;
+  const { error } = await SB.storage.createBucket(PHOTO_BUCKET, { public: true, fileSizeLimit: 2 * 1024 * 1024 });
+  if (error && !/already exists|duplicate/i.test(error.message)) throw new Error("Photo bucket: " + error.message);
+  _photoBucketOk = true;
+}
+async function wsItemPhoto(code: string, dataUrl: string, by: string) {
+  if (!code) throw new Error("Item code?");
+  const { data: it } = await SB.from("ws_items").select("code,photo_url").eq("code", code).maybeSingle();
+  if (!it) throw new Error("Item nahi mila: " + code);
+  await photoBucket();
+  const path = "items/" + code.replace(/[^A-Za-z0-9_-]+/g, "_") + ".webp";
+  if (!dataUrl) { // remove
+    await SB.storage.from(PHOTO_BUCKET).remove([path]);
+    await SB.from("ws_items").update({ photo_url: null }).eq("code", code);
+    try { await accessLog(by, by, "", "item-photo", code + " removed", 1); } catch { /* ignore */ }
+    return { url: null };
+  }
+  const { mime, bin } = dataUrlParts(dataUrl);
+  if (!/^image\//.test(mime)) throw new Error("Sirf image");
+  if (bin.length > 1.5 * 1024 * 1024) throw new Error("Photo 1.5 MB se badi hai — compress nahi hui?");
+  const { error } = await SB.storage.from(PHOTO_BUCKET).upload(path, bin, { contentType: mime, upsert: true, cacheControl: "31536000" });
+  if (error) throw new Error("Photo save: " + error.message);
+  const url = SB.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl + "?v=" + Date.now().toString(36);
+  await SB.from("ws_items").update({ photo_url: url }).eq("code", code);
+  memSet("zstock", undefined, 0);
+  try { await accessLog(by, by, "", "item-photo", code + " " + Math.round(bin.length / 1024) + "KB", 1); } catch { /* ignore */ }
+  return { url };
+}
+// v96: Ziva pics — name/tag search → items with photo
+async function zivaPics(q: string, limit = 6) {
+  const [items, cats] = await Promise.all([wsSel("ws_items", "code", 5000), wsSel("ws_categories")]);
+  const cn: Record<string, string> = {}; (cats as Record<string, unknown>[]).forEach((c) => { cn[S(c.code)] = S(c.name); });
+  const list = (items as Record<string, unknown>[]).filter((i) => S(i.status) !== "Inactive" && S(i.photo_url));
+  const hits = list.map((i) => [zScore(q, S(i.name) + " " + S(i.finish) + " " + (cn[S(i.category_code)] || ""), S(i.code)), i] as [number, Record<string, unknown>])
+    .filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0] || S(a[1].name).localeCompare(S(b[1].name))).slice(0, limit).map((x) => x[1]);
+  return hits.map((i) => ({ code: i.code, name: i.name, cat: cn[S(i.category_code)] || "", finish: S(i.finish), sqft: i.sqft_per_box, ppb: i.pcs_per_box, photo: S(i.photo_url) }));
 }
 async function saveTaskFile(dataUrl: string, filename: string) {
   if (!dataUrl || dataUrl.indexOf(",") < 0) return { url: "" };
@@ -1397,6 +1438,8 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsJournalCancel": { await requireOwner(ctx); return await wsRpc("ws_journal_cancel", { p_jno: S(args?.[0]), p_by: ur.name }); }
       case "wsItemUsage": return await wsRpc("ws_item_usage", { p_code: S(args?.[0]) }); // v82
       case "wsKitSet": return await wsRpc("ws_kit_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v94 (item.edit)
+      case "wsItemPhoto": return await wsItemPhoto(S(args?.[0]), S(args?.[1]), ur.name); // v96: item photo → Storage (null/"" = remove)
+      case "wsItemAttrs": return await wsRpc("ws_item_attrs_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v96 bulk attrs
       case "wsPpbSet": return await wsRpc("ws_ppb_set", { p_kind: S(args?.[0]), p_code: S(args?.[1]), p_ppb: Number(args?.[2]) || 0, p_by: ur.name }); // v84.1 inline pcs/box
       case "wsItemMerge": return await wsRpc("ws_item_merge", { p_src: S(args?.[0]), p_dst: S(args?.[1]), p_by: ur.name }); // v83
       case "wsItemReviewOk": return await wsRpc("ws_item_review_clear", { p_code: S(args?.[0]), p_by: ur.name });
@@ -1505,6 +1548,13 @@ Deno.serve(async (req) => {
     if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
     if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
     try { const items = await zivaStock(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 8); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+    catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+  }
+  if (req.method === "GET" && url.searchParams.get("fn") === "zpic") { // v96: Ziva pics (name/finish/category search → photo URLs)
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try { const items = await zivaPics(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 6); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
     catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
   }
   if (req.method === "GET") return new Response(JSON.stringify({ ok: true, srv: SERVER_BUILD }), { headers: { ...CORS, "Content-Type": "application/json" } });
