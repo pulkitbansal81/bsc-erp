@@ -1581,7 +1581,7 @@ ${d.Area?`<span class="muted" style="font-size:.76rem"> · ${esc(d.Area)}</span>
 </div>`;
 }).join("") : `<div class="card empty">Koi dealer nahi mila${q?` — "${esc(q)}" se`:""}.</div>`);
 }
-const SAMP_COLS=["SampID","Date","DealerName","MA","SamplesList","Charges","Comments","TimeCommitDays","Mode","Status","ApprovedBy","ApprovedAt","ListGivenBy","ListGivenAt","ReadyBy","ReadyAt","RTDBy","RTDAt","DispatchedBy","DispatchedAt","CreatedAt","SheetItems","SheetCreatedBy","SheetCreatedAt","SheetComments"];
+const SAMP_COLS=["SampID","Date","DealerName","MA","SamplesList","Charges","Comments","TimeCommitDays","Mode","Status","ApprovedBy","ApprovedAt","ListGivenBy","ListGivenAt","ReadyBy","ReadyAt","RTDBy","RTDAt","DispatchedBy","DispatchedAt","CreatedAt","SheetItems","SheetCreatedBy","SheetCreatedAt","SheetComments","PartyCode"]; // v95: PartyCode last (positional cols)
 function sampRows(){
 const m=(window._B2B&&window._B2B.sampling)||[];
 const out=[];
@@ -1785,11 +1785,16 @@ ${all.filter(s=>s.Status==="Dispatched").slice(0,15).map(s=>sampCard(s,"view")).
 if(spf!=="pending" && (view==="crm"||view==="admin")) sections=`${newBtn}${all.map(s=>sampCard(s,"view")).join("") || `<div class="card empty">—</div>`}`;
 return `${sections}<div style="margin-top:.6rem" class="muted"><button class="btn ghost small" onclick="loadB2B(true).then(()=>render())">⟳ Reload</button> <span style="font-size:.72rem">Sheet se last load: ${esc(String(window._B2BAt||"").slice(11,16)||"—")}</span></div>`;
 }
-function openSampForm(){
+async function wsPartiesLiteLoad(force){ // v95: wholesale party list (dealers) — sampling form / resolve
+if(!force && window._wsPartiesLite && window._wsPartiesLite.length) return window._wsPartiesLite;
+const r=await gsRun("wsPartiesLite",[]); window._wsPartiesLite=(r||[]).filter(p=>!/^(OWNER|BSCL|BSHR)$/i.test(String(p.code||""))); return window._wsPartiesLite; }
+async function openSampForm(){
+busy(true,"Party list…"); let parties=[]; try{ parties=await wsPartiesLiteLoad(); }catch(e){ toast(e.message); } busy(false);
+const crm=dealerNames().filter(n=>!parties.some(p=>itmNorm(p.name)===itmNorm(n)));
 openModal("New sampling request", `
 ${sampRoleView()!=="ma"? `<label>Marketing Associate <span class="req">*</span></label><select id="sp-ma">${(DB.Users||[]).filter(u=>u.Status!=="Inactive" && /marketing/i.test(String(u.Role||""))).map(u=>`<option>${esc(u.Name)}</option>`).join("")}<option>${esc(USER.Name)}</option></select>`:""}
-<label>Dealer name <span class="req">*</span></label><input id="sp-dealer" list="sp-dealers" autocomplete="off">
-<datalist id="sp-dealers">${dealerNames().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+<label>Dealer name <span class="req">*</span> <span class="muted" style="font-weight:400">(wholesale party list se chuno${crm.length?" · purane CRM naam bhi":""})</span></label><input id="sp-dealer" list="sp-dealers" autocomplete="off" placeholder="Type karo — wholesale party…">
+<datalist id="sp-dealers">${parties.map(p=>`<option value="${esc(p.name)}">${esc(p.code)}</option>`).join("")}${crm.map(n=>`<option value="${esc(n)}">CRM</option>`).join("")}</datalist>
 <label>Samples list <span class="req">*</span> (which samples are needed)</label><textarea id="sp-list" rows="4"></textarea>
 <label>Sampling charges — discount % <span class="req">*</span> (customer ko kitne % discount pe sampling di — mostly 50)</label><input type="number" id="sp-chg" value="50" min="0" max="100">
 <label>Comments (optional)</label><input id="sp-com">
@@ -1804,12 +1809,14 @@ ${sampRoleView()!=="ma"? `<label>Marketing Associate <span class="req">*</span><
 async function saveSampReq(){
 const dl=$("sp-dealer").value.trim(), list=$("sp-list").value.trim(), chg=$("sp-chg").value;
 if(!dl) return toast("Dealer name is mandatory.");
+const wp=(window._wsPartiesLite||[]).find(p=>itmNorm(p.name)===itmNorm(dl)); // v95: wholesale party se match → exact naam + code
+if(!wp && (window._wsPartiesLite||[]).length && !dealerNames().some(n=>itmNorm(n)===itmNorm(dl)) && !confirm('"'+dl+'" wholesale party list mein nahi hai. Phir bhi naye naam se request banaun?')) return;
 if(!list) return toast("Samples list is mandatory.");
 if(chg===""||num(chg)<0||num(chg)>100) return toast("Discount % enter karo — 0 se 100 ke beech (mostly 50).");
 if(!saveOnce("samp:"+dl)) return; // v33.2
 busy(true,"Submitting request…");
 try{
-await appendSamp({SampID:nextSampId(),Date:todayStr(),DealerName:dl,MA:($("sp-ma")?$("sp-ma").value:USER.Name),SamplesList:list,Charges:num(chg),
+await appendSamp({SampID:nextSampId(),Date:todayStr(),DealerName:(wp?wp.name:dl),PartyCode:(wp?wp.code:""),MA:($("sp-ma")?$("sp-ma").value:USER.Name),SamplesList:list,Charges:num(chg),
 Comments:$("sp-com").value.trim(),TimeCommitDays:num($("sp-days").value)||4,
 Mode:document.querySelector('input[name="sp-mode"]:checked').value,Status:"Requested",CreatedAt:nowStr()}); // v33: pehle sheet, phir approval
 busy(false); closeModal(); toast("Sampling request submitted ✓ — CRM sampling sheet banayegi, phir Admin approve karega"); render();
@@ -1929,7 +1936,7 @@ return Object.assign({}, l, {code, st, ppb:""});
 });
 window._soParties=parties;
 const dn=String(s.DealerName||"").trim();
-const best=parties.find(p=>itmNorm(p.name)===itmNorm(dn)) || itmSearch(dn, parties, p=>p.name, p=>p.code, 1)[0] || null;
+const best=(s.PartyCode && parties.find(p=>p.code===s.PartyCode)) || parties.find(p=>itmNorm(p.name)===itmNorm(dn)) || itmSearch(dn, parties, p=>p.name, p=>p.code, 1)[0] || null;
 openModal("📦 Make Sales Order — "+id, `<div class="muted" style="font-size:.78rem">Har sheet item ke saamne Item Master ka item: 🟢 pehle se yaad / exact · 🟡 andaza (check karo) · 🔴 nahi mila (dhoondo ya "naya Spl"). Pcs apne aap box mein convert honge (Pcs/Box se). Confirm karte hi mapping yaad ho jaati hai — agli baar seedha 🟢.</div>
 <div class="form-grid" style="margin-top:.5rem">
 <div class="full"><label>Dealer (wholesale party) <span class="req">*</span></label><select id="sso-party"><option value="">— select —</option>${parties.map(p=>`<option value="${esc(p.code)}" ${best&&best.code===p.code?'selected':''}>${esc(p.name)}</option>`).join("")}</select></div>
@@ -4926,7 +4933,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v94 — sample kit in Item Master";
+window._BUILD = "BUILD v95 — sampling dealer from wholesale parties";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
