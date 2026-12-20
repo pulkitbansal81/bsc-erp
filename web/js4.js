@@ -429,7 +429,8 @@ const sgn=(window._wsVT==="SRETURN")?-1:1;
 const dp=Math.max(0,Math.min(100,num($("wsv-disc")&&$("wsv-disc").value))), da=Math.round(t*dp)/100; // v63: discount sirf items par
 const it=$("wsv-it"); if(it) it.textContent=money(t);
 const dl=$("wsv-discline"); if(dl){ dl.style.display= dp?"flex":"none"; const a=$("wsv-discamt"), pp=$("wsv-discpct"); if(a) a.textContent="−"+money(da); if(pp) pp.textContent=dp+"%"; }
-const gt=$("wsv-gt"); if(gt) gt.textContent=money(t - da + sgn*(num($("wsv-cart")&&$("wsv-cart").value) + num($("wsv-unl")&&$("wsv-unl").value)));
+const gtRaw=t - da + sgn*(num($("wsv-cart")&&$("wsv-cart").value) + num($("wsv-unl")&&$("wsv-unl").value)); const doRound=["SALE","SRETURN","HOLD"].includes(window._wsVT); // v89 round off
+const gt=$("wsv-gt"); if(gt) gt.textContent=money(doRound? Math.round(gtRaw) : gtRaw)+(doRound && Math.abs(Math.round(gtRaw)-gtRaw)>0.004? ` <span class="muted" style="font-size:.72rem;font-weight:400">(r/o ${(Math.round(gtRaw)-gtRaw>0?"+":"")+(Math.round(gtRaw)-gtRaw).toFixed(2)})</span>`:"");
 }
 async function wsSaveVoucher(){
 if(!saveOnce("wsv")) return;
@@ -479,7 +480,7 @@ ${wsRetailLine(v)}
 <table style="width:100%;margin-top:.5rem"><tr><th>Item</th><th>WH</th><th>Batch</th><th class="r">Qty</th>${v.vtype==="PURCHASE"?"":'<th class="r">Price</th><th class="r">Amount</th>'}${v.src_est?'<th class="r">Retail rate</th>':''}</tr>
 ${(v.items||[]).map(i=>`<tr><td>${esc(i.item_name)}${i.narration?'<div class="muted" style="font-size:.74rem;font-style:italic">'+esc(i.narration)+'</div>':''}</td><td>${esc(wsWhName(i.warehouse_code))}</td><td><b>${esc(i.batch||"—")}</b></td><td class="r">${qn(i.qty)}${num(i.pcs)>0?` <span class="muted">(${qn(i.pcs)} pcs)</span>`:""}</td>${v.vtype==="PURCHASE"?"":`<td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td>`}${v.src_est?`<td class="r muted">${money(i.retail_price)}</td>`:""}</tr>`).join("")}
 ${v.vtype==="PURCHASE"?"":`<tr><td colspan="4" class="r">Items</td><td class="r" colspan="${v.src_est?3:2}"><b>${money(v.items_total)}</b></td></tr>
-${num(v.disc_pct)?`<tr><td colspan="4" class="r">Discount ${num(v.disc_pct)}%</td><td class="r" colspan="${v.src_est?3:2}">−${money(v.disc_amt)}</td></tr>`:""}
+${num(v.disc_pct)?`<tr><td colspan="4" class="r">Discount ${num(v.disc_pct)}%</td><td class="r" colspan="${v.src_est?3:2}">−${money(v.disc_amt)}</td></tr>`:""}${num(v.round_off)?`<tr><td colspan="4" class="r muted">Round off</td><td class="r muted" colspan="${v.src_est?3:2}">${num(v.round_off)>0?"+":"−"}${money(Math.abs(num(v.round_off)))}</td></tr>`:""}
 <tr><td colspan="4" class="r">Cartage + Unloading</td><td class="r" colspan="${v.src_est?3:2}">${money(num(v.cartage)+num(v.unloading))}</td></tr>
 <tr><td colspan="4" class="r"><b>GRAND TOTAL</b></td><td class="r" colspan="${v.src_est?3:2}"><b>${money(v.grand_total)}</b></td></tr>`}</table>
 ${v.notes?`<div class="muted" style="margin-top:.4rem">Notes: ${esc(v.notes)}</div>`:''}
@@ -546,7 +547,7 @@ ${wsRetailLine(v)}
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item Name</th><th>Batch</th><th>WH</th><th class="r">Qnty</th><th>Per</th><th class="r">Rate</th><th class="r">Amount</th></tr>
 ${(v.items||[]).map(i=>`<tr><td>${esc(i.item_code)}</td><td><b>${esc(i.item_name)}</b>${i.narration?'<div class="muted" style="font-size:.74rem;font-style:italic">'+esc(i.narration)+'</div>':''}</td><td><b>${esc(i.batch||"—")}</b></td><td>${esc(wsWhName(i.warehouse_code))}</td><td class="r">${qn(i.qty)}${num(i.pcs)>0?` <span class="muted">(${qn(i.pcs)} pcs)</span>`:""}</td><td>${esc(i.unit||"Box")}</td><td class="r">${money(i.price)}</td><td class="r">${money(i.amount)}</td></tr>`).join("")}
 <tr><td colspan="4" class="r"><b>Total: ${(v.items||[]).length} items</b></td><td class="r"><b>${qn(tq)}</b></td><td></td><td class="r">Items</td><td class="r"><b>${money(v.items_total)}</b></td></tr>
-${num(v.disc_pct)?`<tr><td colspan="6"></td><td class="r">Discount ${num(v.disc_pct)}%</td><td class="r" style="color:var(--ok)">−${money(v.disc_amt)}</td></tr>`:""}
+${num(v.disc_pct)?`<tr><td colspan="6"></td><td class="r">Discount ${num(v.disc_pct)}%</td><td class="r" style="color:var(--ok)">−${money(v.disc_amt)}</td></tr>`:""}${num(v.round_off)?`<tr><td colspan="6"></td><td class="r muted">Round off</td><td class="r muted">${num(v.round_off)>0?"+":"−"}${money(Math.abs(num(v.round_off)))}</td></tr>`:""}
 ${num(v.cartage)?`<tr><td colspan="6"></td><td class="r">Cartage</td><td class="r">${money(v.cartage)}</td></tr>`:""}
 ${num(v.unloading)?`<tr><td colspan="6"></td><td class="r">Unloading</td><td class="r">${money(v.unloading)}</td></tr>`:""}
 <tr><td colspan="6"></td><td class="r" style="font-size:1rem"><b>G.Total</b></td><td class="r" style="font-size:1rem;color:var(--bad)"><b>${money(v.grand_total)}</b></td></tr>
@@ -575,9 +576,9 @@ body{font-family:Arial,sans-serif;font-size:12px;margin:14px} h2{margin:0 0 2px}
 table{width:100%;border-collapse:collapse} td,th{border:1px solid #999;padding:4px 6px;text-align:left} th{background:#0B1D33;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .r{text-align:right;white-space:nowrap} .c{color:#999;text-decoration:line-through} .tot td{font-weight:bold;border-top:2px solid #0B1D33}</style></head><body>
 <h2>Bansal Sales Corporation — Sale Bills</h2><div class="sub">${esc(rng)} · ${act.length} bills${fl.length-act.length?` (${fl.length-act.length} cancelled)`:""} · printed ${fmtDate(todayStr())}</div>
-<table><tr><th>#</th><th>V.No</th><th>Date</th><th>Party</th><th>Items</th><th class="r">Qty</th><th class="r">G.Total</th><th>Dispatch</th><th>Driver</th></tr>
-${fl.map((v,i)=>{ let q=0; (v.items||[]).forEach(x=>q+=num(x.qty)); const c=v.status!=="Active"; return `<tr class="${c?'c':''}"><td>${i+1}</td><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}</td><td>${(v.items||[]).length}</td><td class="r">${q2(q)}</td><td class="r">${money(v.grand_total)}</td><td>${c?"Cancelled":esc(v.dispatch_status||"Pending")}</td><td>${esc(v.driver||v.auto_person||"")}</td></tr>`; }).join("")}
-<tr class="tot"><td colspan="5">TOTAL (${act.length} active bills)</td><td class="r">${q2(tq)}</td><td class="r">${money(tg)}</td><td colspan="2"></td></tr></table></body></html>`);
+<table><tr><th>#</th><th>V.No</th><th>Date</th><th>Party</th><th>Driver</th></tr>
+${fl.map((v,i)=>{ let q=0; (v.items||[]).forEach(x=>q+=num(x.qty)); const c=v.status!=="Active"; return `<tr class="${c?'c':''}"><td>${i+1}</td><td><b>${esc(v.vno)}</b></td><td>${fmtDate(v.vdate)}</td><td>${esc(v.party_name)}${c?' <span style="color:#C0392B">(Cancelled)</span>':''}</td><td>${esc(v.driver||v.auto_person||"")}</td></tr>`; }).join("")}
+<tr class="tot"><td colspan="5">TOTAL ${act.length} bills</td></tr></table></body></html>`);
 }
 function wsSaleForm(){
 const editing=window._wsEditVno, fromHold=window._wsHold;
@@ -1359,10 +1360,10 @@ const rate=i=> cust? num(i.retail_price) : num(i.price);
 const cItems=(v.items||[]).reduce((a,i)=>a+num(i.qty)*num(i.retail_price),0);
 const itemsTotal= cust? cItems : num(v.items_total);
 const disc= cust? num(v.retail_discount) : 0;
-const grand= cust? (cItems + num(v.cartage) + num(v.unloading) - disc) : num(v.grand_total);
+const grand= cust? Math.round(cItems + num(v.cartage) + num(v.unloading) - disc) : num(v.grand_total); // v89: customer print bhi round
 const tq=(v.items||[]).reduce((a,i)=>a+num(i.qty),0);
 const rows=(v.items||[]).map(i=>`<tr><td class="it">${esc(i.item_name)}${cust||!i.batch?"":` <span class="bt">· ${esc(i.batch)}</span>`}${i.narration?`<div class="nr">${esc(i.narration)}</div>`:""}</td><td class="r q">${qn(i.qty)}${num(i.pcs)>0?`<div style="font-size:11px;font-weight:normal">(${qn(i.pcs)} pcs)</div>`:""}</td><td class="r">${withPrice?money(rate(i)).replace("₹",""):""}</td><td class="c">${esc(i.unit||"Box").toUpperCase()}</td><td class="r">${withPrice?money(num(i.qty)*rate(i)).replace("₹",""):""}</td></tr>`).join("");
-const extras=withPrice? [["Items total",itemsTotal],(!cust&&num(v.disc_pct))?["Discount "+num(v.disc_pct)+"%",-num(v.disc_amt)]:null,num(v.cartage)?["Cartage",num(v.cartage)]:null,num(v.unloading)?["Unloading",num(v.unloading)]:null,disc?["Discount",-disc]:null].filter(Boolean) : [];
+const extras=withPrice? [["Items total",itemsTotal],(!cust&&num(v.disc_pct))?["Discount "+num(v.disc_pct)+"%",-num(v.disc_amt)]:null,num(v.cartage)?["Cartage",num(v.cartage)]:null,num(v.unloading)?["Unloading",num(v.unloading)]:null,disc?["Discount",-disc]:null,(!cust&&num(v.round_off))?["Round off",num(v.round_off)]:null].filter(Boolean) : [];
 const extraHtml=extras.length>1? extras.map(x=>`<div class="ex"><span>${x[0]}</span><span>${(x[1]<0?"-":"")+money(Math.abs(x[1])).replace("₹","")}</span></div>`).join("") : "";
 const site=[v.delivery_address, v.delivery_phone?"Ph: "+v.delivery_phone:""].filter(Boolean).map(esc).join("<br>");
 const p=wsPartyByCode(v.party_code)||{};
@@ -1399,5 +1400,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v35 — owner cash, bank edit";
+window._WS_BUILD="WS v36 — round off, list print cols";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

@@ -2,5 +2,5 @@
  * Supabase dashboard → Project Settings → General → "Project ID" (ref) copy karke neeche daalo. */
 window.ERP_CFG = {
   API: "https://alcdydfqamwetrvftvaw.supabase.co/functions/v1/api",
-  BUILD_TAG: "v88"
+  BUILD_TAG: "v89"
 };
