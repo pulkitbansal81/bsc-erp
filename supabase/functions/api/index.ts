@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v36 — Supabase (sample kit)";
+const SERVER_BUILD = "srv sb-v36.1 — Supabase (sample kit)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1355,7 +1355,6 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPartiesLite": return await wsRpc("ws_parties_lite", {}); // v72: koi bhi logged-in (sampling → SO dealer chunne ke liye)
       case "wsSampMapAll": return await wsRpc("ws_samp_map_all", {}); // v84
       case "estWsCats": return await wsRpc("ws_cats_lite", {}); // v94: sampling sheet category dropdown
-      case "wsKitSet": return await wsRpc("ws_kit_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v94 (item.edit)
       case "wsSampMapSet": return await wsRpc("ws_samp_map_set", { p_rows: args?.[0] || [], p_by: ur.name });
       case "sampWsSo": { // v72: sampling sheet → wholesale Sales Order
         const v = { ...((args?.[2] || {}) as Record<string, unknown>), created_by: ur.name };
@@ -1397,6 +1396,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsJournal": { await requireOwner(ctx); return await wsRpc("ws_journal_post", { p_v: args?.[0] || {}, p_by: ur.name }); } // v64 Admin
       case "wsJournalCancel": { await requireOwner(ctx); return await wsRpc("ws_journal_cancel", { p_jno: S(args?.[0]), p_by: ur.name }); }
       case "wsItemUsage": return await wsRpc("ws_item_usage", { p_code: S(args?.[0]) }); // v82
+      case "wsKitSet": return await wsRpc("ws_kit_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v94 (item.edit)
       case "wsPpbSet": return await wsRpc("ws_ppb_set", { p_kind: S(args?.[0]), p_code: S(args?.[1]), p_ppb: Number(args?.[2]) || 0, p_by: ur.name }); // v84.1 inline pcs/box
       case "wsItemMerge": return await wsRpc("ws_item_merge", { p_src: S(args?.[0]), p_dst: S(args?.[1]), p_by: ur.name }); // v83
       case "wsItemReviewOk": return await wsRpc("ws_item_review_clear", { p_code: S(args?.[0]), p_by: ur.name });
