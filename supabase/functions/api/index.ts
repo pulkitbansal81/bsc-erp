@@ -1127,15 +1127,16 @@ function zScore(q: string, name: string, code: string) {
 async function zivaStock(q: string, limit = 8) {
   let D = memGet("zstock") as { items: Record<string, unknown>[]; stock: Record<string, unknown>[]; whs: Record<string, unknown>[] } | undefined;
   if (!D) {
-    const [items, stock, whs] = await Promise.all([wsSel("ws_items", "code", 5000), wsRpc("ws_stock", {}) as Promise<Record<string, unknown>[]>, wsSel("ws_warehouses")]);
-    D = { items: (items as Record<string, unknown>[]).filter((i) => S(i.status) !== "Inactive"), stock: stock || [], whs: whs as Record<string, unknown>[] }; memSet("zstock", D, 60000);
+    const [items, stock, whs, cats] = await Promise.all([wsSel("ws_items", "code", 5000), wsRpc("ws_stock", {}) as Promise<Record<string, unknown>[]>, wsSel("ws_warehouses"), wsSel("ws_categories")]);
+    const cn: Record<string, string> = {}; (cats as Record<string, unknown>[]).forEach((c) => { cn[S(c.code)] = S(c.name); });
+    D = { items: (items as Record<string, unknown>[]).filter((i) => S(i.status) !== "Inactive").map((i) => ({ ...i, cat: cn[S(i.category_code)] || "" })), stock: stock || [], whs: whs as Record<string, unknown>[] }; memSet("zstock", D, 60000);
   }
   const hits = D.items.map((i) => [zScore(q, S(i.name), S(i.code)), i] as [number, Record<string, unknown>]).filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0] || S(a[1].name).localeCompare(S(b[1].name))).slice(0, limit).map((x) => x[1]);
   const whName = (c: string) => S((D!.whs.find((w) => w.code === c) || {}).name || c);
   return hits.map((i) => {
     const lines = D!.stock.filter((st) => st.item_code === i.code && Math.abs(Number(st.qty)) > 0.0001).map((st) => ({ wh: whName(S(st.warehouse_code)), batch: S(st.batch) || "(no batch)", qty: Math.round(Number(st.qty) * 100) / 100 })).sort((a, b) => a.wh.localeCompare(b.wh) || a.batch.localeCompare(b.batch));
     const total = Math.round(lines.reduce((a, l) => a + l.qty, 0) * 100) / 100;
-    return { code: i.code, name: i.name, unit: S(i.unit || "Box"), total, batches: lines };
+    return { code: i.code, name: i.name, cat: S(i.cat), unit: S(i.unit || "Box"), total, batches: lines };
   });
 }
 // ---------- decoy (kill switch) ----------
