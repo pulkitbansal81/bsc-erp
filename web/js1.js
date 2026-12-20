@@ -218,11 +218,17 @@ if(window._loggingIn) return; // double-click guard
 window._loggingIn = true;
 const _lb=$("li-btn"); if(_lb){ _lb.disabled=true; _lb.style.opacity=".65"; _lb.textContent="Signing in…"; }
 busy(true,"Signing in…"); // turant overlay — user ko pata rahe kuch ho raha hai
-CRED = {u:u, p:p};
+CRED = {u:u, p:p, dev:devInfo()}; // v91: device id + browser — naye device par OTP
+const otpEl=$("li-otp"); if(otpEl && $("li-otp-box").style.display!=="none" && otpEl.value.trim()) CRED.otp=otpEl.value.trim();
 try{
 const _t0=Date.now();
 const r = await gsRun("login");
 const _t1=Date.now();
+if(r && r.otpRequired){ // v91: naya device — WhatsApp OTP
+  busy(false); CRED=null; window._loggingIn=false;
+  if(_lb){ _lb.disabled=false; _lb.style.opacity="1"; _lb.textContent="Verify OTP & Sign in"; }
+  $("li-otp-box").style.display="block"; $("li-otp-msg").textContent="Naya device ("+(r.label||"")+") — OTP WhatsApp par bheja hai ("+(r.to||"")+"). 10 min valid.";
+  $("li-otp").value=""; $("li-otp").focus(); return; }
 if(r && r.token) CRED = {u:CRED.u, t:r.token}; // v24: password ab memory mein bhi nahi rehta — har call sirf token se
 window._wsTabs = (r && r.wsTabs) || []; // v58.4: wholesale rights (menu ke liye)
 window._pwForce = !!(r && r.pwForce); window._pwNotice = !!(r && r.pwNotice); window._pwForceFrom = (r && r.pwForceFrom) || ""; // v77
@@ -238,6 +244,7 @@ busy(false); CRED=null;
 window._loggingIn=false;
 if(_lb){ _lb.disabled=false; _lb.style.opacity="1"; _lb.textContent="Sign in"; }
 if(String(e.message).indexOf("Invalid credentials")>-1) return showLoginErr("Wrong username or password.");
+if(/^OTP/.test(String(e.message))||/OTP galat/.test(String(e.message))) return showLoginErr(String(e.message));
 if(String(e.message).indexOf("HOURS:")>-1) return showLoginErr("🕘 "+String(e.message).replace(/^.*HOURS:\s*/,"")); // v26 office hours
 return showLoginErr("Server error: "+e.message+". Check the deployment (Execute as: Me).");
 }
@@ -252,6 +259,9 @@ showWelcome(match);
 enterApp();
 }
 const sessionStorageShim = {};
+function devInfo(){ // v91: is browser ka sthayi id (localStorage) — device trust isi par
+try{ let id=localStorage.getItem("erp_dev"); if(!id||id.length<16){ id=(crypto.randomUUID?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2))); localStorage.setItem("erp_dev",id); } return {id:id, ua:navigator.userAgent}; }
+catch(e){ return {id:"nostore-"+(window._devTmp=window._devTmp||Math.random().toString(36).slice(2)), ua:navigator.userAgent}; } }
 function showLoginErr(msg){ const e=$("li-err"); e.textContent=msg; e.style.display="block"; }
 const WELCOME_PHOTO = "https://drive.google.com/file/d/1n-_uerhnAfityEdPvXuwsvfLSV4pI42Y/view";
 function showWelcome(u){

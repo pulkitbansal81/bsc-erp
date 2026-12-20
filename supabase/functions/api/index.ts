@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v32 — Supabase (wholesale decoy)";
+const SERVER_BUILD = "srv sb-v33 — Supabase (device OTP)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -175,7 +175,7 @@ async function userByPhone(last10: string) {
 }
 
 // ---------- auth ----------
-type Auth = { u?: string; p?: string; t?: string };
+type Auth = { u?: string; p?: string; t?: string; dev?: { id?: string; ua?: string }; otp?: string; _ip?: string }; // v91: dev/otp login ke saath, _ip server bharta hai
 type Ctx = { u: string; imp: string };
 
 async function credOk(auth: Auth): Promise<string> {
@@ -189,6 +189,62 @@ async function credOk(auth: Auth): Promise<string> {
     }
   }
   throw new Error("Invalid credentials");
+}
+// ---------- v91: device trust + OTP ----------
+const DEV_TRUST_DAYS = 90;
+function uaLabel(ua: string): string {
+  ua = S(ua);
+  const br = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  return br + (os ? " / " + os : "");
+}
+async function geoIp(ip: string): Promise<string> {
+  if (!ip || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(ip)) return "";
+  try {
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), 2500);
+    const r = await fetch("http://ip-api.com/json/" + ip + "?fields=status,city,regionName,isp", { signal: c.signal }); clearTimeout(t);
+    const j = await r.json(); if (j.status !== "success") return "";
+    return [j.city, j.regionName].filter(Boolean).join(", ") + (j.isp ? " · " + S(j.isp).slice(0, 30) : "");
+  } catch (_) { return ""; }
+}
+async function sha256Hex(t: string): Promise<string> { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join(""); }
+async function deviceTrusted(u: string, devId: string): Promise<boolean> {
+  const { data } = await SB.from("auth_devices").select("id,trusted_at,revoked").eq("username", u).eq("device_id", devId).maybeSingle();
+  if (!data || data.revoked) return false;
+  return Date.now() - Date.parse(S(data.trusted_at)) < DEV_TRUST_DAYS * 86400000;
+}
+async function adminAlert(msg: string) {
+  let phone = await getProp("ALERT_PHONE");
+  if (!phone) { const rows = await usersRows(); for (let i = 1; i < rows.length; i++) { if (isAdminRole(rows[i][4]) && S(rows[i][5]).replace(/\D/g, "").length >= 10) { phone = S(rows[i][5]); break; } } }
+  if (phone) { try { await zivaSend(phone, msg, "Security alert"); } catch (_) { /* */ } }
+}
+async function otpIssue(u: string, devId: string, ur: { name: string; phone: string }, label: string): Promise<string> {
+  const { data: ex } = await SB.from("auth_otps").select("created_at,sent_to").eq("username", u).eq("device_id", devId).maybeSingle();
+  if (ex && Date.now() - Date.parse(S(ex.created_at)) < 45000) return S(ex.sent_to); // 45s mein dobara mat bhejo
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  let to = S(ur.phone).replace(/\D/g, ""); let viaAdmin = false;
+  if (to.length < 10) { to = S(await getProp("ALERT_PHONE")).replace(/\D/g, ""); viaAdmin = true; }
+  if (to.length < 10) throw new Error("OTP: aapka WhatsApp number Users mein nahi hai — Admin se set karwao");
+  await SB.from("auth_otps").upsert({ username: u, device_id: devId, code_hash: await sha256Hex(code + "|" + devId), expires_at: new Date(Date.now() + 10 * 60000).toISOString(), attempts: 0, sent_to: to.slice(-10), created_at: new Date().toISOString() });
+  const txt = "🔐 *ERP login OTP: " + code + "*\n" + (viaAdmin ? ur.name + " ke liye (unka number set nahi) — " : "") + "Naya device: " + label + ". 10 min valid.\n\nAapne login nahi kiya? To ye code kisi ko mat do aur Admin ko batao.";
+  try { await zivaSend(to, txt, "ERP OTP"); }
+  catch (e) {
+    const msg = S((e as Error).message);
+    // 24h window band → utility template (ref = code); phir bhi fail → Admin ke number par bhejo taaki wo bata sake
+    let ok = false;
+    if (/131047|re-engagement|24 hours|outside the allowed window|131026/i.test(msg)) { try { await waTemplateERP(to.length === 10 ? "91" + to : to, (await getProp("TPL_PENDING")) || "erp_document_ready", [ur.name.split(" ")[0] || "User", "ERP login OTP (" + label + ")", code]); ok = true; } catch (_) { /* */ } }
+    if (!ok) { const ap = S(await getProp("ALERT_PHONE")).replace(/\D/g, ""); if (ap.length >= 10 && ap.slice(-10) !== to.slice(-10)) { try { await zivaSend(ap, "🔐 " + ur.name + " ka ERP OTP (unko WhatsApp nahi gaya — window band): *" + code + "* · " + label, "ERP OTP"); ok = true; viaAdmin = true; } catch (_) { /* */ } } }
+    if (!ok) throw new Error("OTP bhej nahi paye (" + msg.slice(0, 80) + ") — Ziva ko 'Hi' bhej kar dobara try karo ya Admin se kaho");
+  }
+  return (viaAdmin ? "Admin:" : "") + to.slice(-10);
+}
+async function otpVerify(u: string, devId: string, code: string) {
+  const { data } = await SB.from("auth_otps").select("*").eq("username", u).eq("device_id", devId).maybeSingle();
+  if (!data) throw new Error("OTP: pehle OTP mangwao");
+  if (Date.parse(S(data.expires_at)) < Date.now()) { await SB.from("auth_otps").delete().eq("username", u).eq("device_id", devId); throw new Error("OTP: samay khatam — dobara login karo, naya OTP aayega"); }
+  if (Number(data.attempts) >= 5) { await SB.from("auth_otps").delete().eq("username", u).eq("device_id", devId); throw new Error("OTP: 5 baar galat — dobara login karo"); }
+  if ((await sha256Hex(S(code).trim() + "|" + devId)) !== S(data.code_hash)) { await SB.from("auth_otps").update({ attempts: Number(data.attempts) + 1 }).eq("username", u).eq("device_id", devId); throw new Error("OTP galat hai (" + (4 - Number(data.attempts)) + " koshish baaki)"); }
+  await SB.from("auth_otps").delete().eq("username", u).eq("device_id", devId);
 }
 async function login_(auth: Auth) {
   const uLow = low(auth?.u);
@@ -209,9 +265,28 @@ async function login_(auth: Auth) {
     try { await accessLog(u, ur.name, ur.role, "hours_block", "login " + nowIST(), 1); } catch (_) { /* */ }
     throw new Error("HOURS: " + hoursMsg());
   }
-  try { await accessLog(u, ur.name, ur.role, "login", "", 1); } catch (_) { /* */ }
+  // v91: device trust — naya device → OTP (WhatsApp) → trusted 90 din; Admin ko alert
+  const devId = S(auth.dev?.id).slice(0, 64); const label = uaLabel(S(auth.dev?.ua)); const ip = S(auth._ip);
+  if (!devId) throw new Error("App purana hai — page refresh karke dobara login karo");
+  if (!isSwitchRole(ur.role) && !(await deviceTrusted(u, devId))) {
+    if (!auth.otp) { const to = await otpIssue(u, devId, ur, label); try { await accessLog(u, ur.name, ur.role, "otp_sent", label + " · ip " + ip, 1); } catch (_) { /* */ } return { otpRequired: true, to: "xxxxxx" + to.slice(-4), label }; }
+    await otpVerify(u, devId, S(auth.otp));
+    const geo = await geoIp(ip);
+    await SB.from("auth_devices").upsert({ username: u, device_id: devId, label, ua: S(auth.dev?.ua).slice(0, 300), ip, geo, trusted_at: new Date().toISOString(), last_seen: new Date().toISOString(), revoked: false, revoked_by: "" }, { onConflict: "username,device_id" });
+    const { count } = await SB.from("auth_devices").select("id", { count: "exact", head: true }).eq("username", u).eq("revoked", false);
+    try { await accessLog(u, ur.name, ur.role, "new_device", label + " · " + geo + " · ip " + ip, 1); } catch (_) { /* */ }
+    await adminAlert("⚠️ ERP: *" + ur.name + "* (" + ur.role + ") ne NAYE device se login kiya\n📱 " + label + "\n📍 " + (geo || "location nahi mili") + " · IP " + ip + "\n🕒 " + nowIST() + "\nAb " + (count || 1) + " trusted device. Shak ho to Admin → Devices → Revoke.");
+  } else {
+    const nowIso = new Date().toISOString();
+    const { data: others } = await SB.from("auth_devices").select("device_id,ip,geo,label,last_seen").eq("username", u).eq("revoked", false).neq("device_id", devId);
+    const par = (others || []).find((o) => o.ip && ip && o.ip !== ip && Date.now() - Date.parse(S(o.last_seen)) < 60 * 60000);
+    const geo = par ? await geoIp(ip) : "";
+    await SB.from("auth_devices").update({ last_seen: nowIso, ip, ...(geo ? { geo } : {}) }).eq("username", u).eq("device_id", devId);
+    if (par && !isAdminRole(ur.role)) { try { await accessLog(u, ur.name, ur.role, "parallel_login", label + " ip " + ip + " vs " + par.label + " ip " + par.ip, 1); } catch (_) { /* */ } await adminAlert("🔴 ERP: *" + ur.name + "* ka account 1 ghante mein DO alag jagah se chala\n1) " + par.label + " · " + (par.geo || par.ip) + "\n2) " + label + " · " + (geo || ip) + " (abhi)\nAdmin → Devices check karo."); }
+  }
+  try { await accessLog(u, ur.name, ur.role, "login", label, 1); } catch (_) { /* */ }
   const tok = crypto.randomUUID();
-  await setProp("tok_" + u, JSON.stringify({ t: tok, at: Date.now(), c: Date.now() }));
+  await setProp("tok_" + u, JSON.stringify({ t: tok, at: Date.now(), c: Date.now(), d: devId }));
   const wsp = await wsPermsOf(ur, u); // v58.4: menu mein Wholesale tab tabhi jab tabs hon
   const pwForce = await pwMustChange(u); const pwNotice = !pwForce && todayIST() < PW_FORCE_FROM && !(S(await getProp("pwchanged_" + u)).slice(0, 10) >= todayIST()); // v77
   return { token: tok, all: await readAll(CORE_TABS, { u, t: tok }, true, { u, imp: "" }), phase: 1, wsTabs: wsp.tabs, pwForce, pwNotice, pwForceFrom: PW_FORCE_FROM };
@@ -1196,6 +1271,16 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
     try { await accessLog(ctx.u, ur.name, ur.role, "pw_change", "", 1, ctx.imp); } catch (_) { /* */ }
     return { ok: true };
   }
+  if (fn === "devList") { await requireOwner(ctx); const { data } = await SB.from("auth_devices").select("*").order("last_seen", { ascending: false }).limit(500); return data || []; } // v91
+  if (fn === "devRevoke") { // v91: [id] ya ["user", username]
+    const ur = await requireOwner(ctx);
+    if (S(args?.[0]) === "user") { const un = low(args?.[1]); await SB.from("auth_devices").update({ revoked: true, revoked_by: ur.name }).eq("username", un); await delProp("tok_" + un); try { await accessLog(ctx.u, ur.name, ur.role, "dev_revoke", "all devices of " + un, 1); } catch (_) { /* */ } return { ok: true }; }
+    const { data: d } = await SB.from("auth_devices").select("*").eq("id", Number(args?.[0])).maybeSingle(); if (!d) throw new Error("Device nahi mila");
+    await SB.from("auth_devices").update({ revoked: true, revoked_by: ur.name }).eq("id", d.id);
+    try { const raw = await getProp("tok_" + S(d.username)); if (raw && JSON.parse(raw).d === d.device_id) await delProp("tok_" + S(d.username)); } catch (_) { /* */ }
+    try { await accessLog(ctx.u, ur.name, ur.role, "dev_revoke", S(d.username) + " · " + S(d.label), 1); } catch (_) { /* */ }
+    return { ok: true };
+  }
   if (fn === "pwReset") { // v76: Admin kisi ka bhi password set kare
     const ur = await requireOwner(ctx); pwPolicy(S(args?.[1])); await setUserPw(S(args?.[0]), await hashPw(S(args?.[1]))); await setProp("pwchanged_" + low(args?.[0]), nowIST()); MEM.delete("pwmust_" + low(args?.[0]));
     try { await accessLog(ctx.u, ur.name, ur.role, "pw_reset", S(args?.[0]), 1, ctx.imp); } catch (_) { /* */ }
@@ -1373,7 +1458,8 @@ Deno.serve(async (req) => {
   if (req.method === "GET") return new Response(JSON.stringify({ ok: true, srv: SERVER_BUILD }), { headers: { ...CORS, "Content-Type": "application/json" } });
   try {
     const body = await req.json();
-    const res = await route(S(body.fn), (body.args || []) as unknown[], (body.auth || {}) as Auth);
+    const auth0 = (body.auth || {}) as Auth; auth0._ip = S(req.headers.get("x-forwarded-for") || req.headers.get("cf-connecting-ip") || "").split(",")[0].trim(); // v91
+    const res = await route(S(body.fn), (body.args || []) as unknown[], auth0);
     return new Response(JSON.stringify({ ok: true, res }), { headers: { ...CORS, "Content-Type": "application/json" } });
   } catch (e) {
     return new Response(JSON.stringify({ ok: false, err: S((e as Error).message || e) }), { status: 200, headers: { ...CORS, "Content-Type": "application/json" } });

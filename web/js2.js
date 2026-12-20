@@ -3432,7 +3432,7 @@ busy(false); toast("Signed slip received ✓"); render();
 function vUsers(){
 const list=DB.Users||[];
 return `${coverTodayStrip()}
-<div class="toolbar"><button class="btn" onclick="openUserForm()">＋ Create user</button>
+<div class="toolbar"><button class="btn" onclick="openUserForm()">＋ Create user</button> <button class="btn ghost" onclick="openDevices()">📱 Devices</button>
 <button class="btn" style="background:var(--ok)" onclick="openRoleForm()">＋ Create Role</button>
 <button class="btn dark" onclick="openBranchForm()">＋ New Branch</button>
 <span class="pill p-gray">Branches: ${(DB.Branches||[]).map(b=>esc(b.Name)).join(", ")||"none"}</span>
@@ -3557,6 +3557,18 @@ WeekdayIn:$("ut-win").value,WeekdayOut:$("ut-wout").value,SundayPolicy:$("ut-spo
 busy(false); closeModal(); toast("User created ✓"); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
 }
+/* v91: trusted devices — kaun kis device/jagah se login hai; revoke = us device se turant logout + agli baar OTP */
+async function openDevices(){
+busy(true,"Devices…"); let rows=[]; try{ rows=await gsRun("devList",[])||[]; }catch(e){ busy(false); return toast(e.message); } busy(false);
+const byUser={}; rows.forEach(r=>{ (byUser[r.username]=byUser[r.username]||[]).push(r); });
+const f=t=>t?String(t).replace("T"," ").slice(0,16):"";
+openModal("📱 Trusted devices", `<div class="muted" style="font-size:.78rem">Har user ke device jahan se login hua (naya device = WhatsApp OTP + tumhe alert). Shak ho to <b>Revoke</b> — us device ka session turant khatam, dobara OTP lagega. "Sab revoke" = us user ke saare device.</div>
+<div class="tbl-wrap" style="max-height:65vh;overflow:auto;margin-top:.5rem"><table><tr><th>User</th><th>Device</th><th>Jagah / IP</th><th>Trusted</th><th>Last seen</th><th></th></tr>
+${Object.keys(byUser).sort().map(u=>byUser[u].map((r,i)=>`<tr style="${r.revoked?'opacity:.5':''}"><td>${i===0?`<b>${esc(u)}</b><div><button class="btn small danger ghost" onclick="devRevoke('user','${esc(u)}')">Sab revoke</button></div>`:""}</td><td>${esc(r.label)}${r.revoked?' <span class="pill p-bad" style="font-size:.6rem">revoked</span>':''}</td><td class="muted" style="font-size:.78rem">${esc(r.geo||"")}<div>${esc(r.ip||"")}</div></td><td class="muted" style="font-size:.78rem">${f(r.trusted_at)}</td><td class="muted" style="font-size:.78rem">${f(r.last_seen)}</td><td>${r.revoked?"":`<button class="btn small danger ghost" onclick="devRevoke(${r.id},'')">Revoke</button>`}</td></tr>`).join("")).join("")||'<tr><td colspan="6" class="muted">Abhi koi device trusted nahi (pehle login ke baad aayega).</td></tr>'}</table></div>
+<div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+try{ $("modal").style.maxWidth="1000px"; }catch(e){}
+}
+async function devRevoke(id, user){ if(!confirm(user?("'"+user+"' ke SAARE devices revoke? (turant logout, agli baar OTP)"):"Ye device revoke karein?")) return; busy(true,"…"); try{ await gsRun("devRevoke", user?["user",user]:[id]); busy(false); toast("Revoked ✓"); openDevices(); }catch(e){ busy(false); toast(e.message); } }
 /* v76: passwords ab hashed — Admin reset + apna change */
 async function pwResetUser(un){
 const p1=prompt("'"+un+"' ka naya password (kam se kam 6 characters):"); if(p1===null) return; if(String(p1).length<6) return toast("Kam se kam 6 characters.");
@@ -4896,7 +4908,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v89 — round off, sale list print columns";
+window._BUILD = "BUILD v91 — device trust + WhatsApp OTP";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

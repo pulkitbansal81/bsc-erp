@@ -15,6 +15,7 @@
 <p class="sub">Sales · CRM · Accounts — sign in with your user ID</p>
 <label>Username</label><input id="li-user" autocomplete="username">
 <label>Password</label><input id="li-pass" type="password" autocomplete="current-password">
+<div id="li-otp-box" style="display:none;margin-top:.8rem;padding:.6rem .7rem;border-radius:10px;background:#FFF8E6;border:1px solid #F1D9A0"><div id="li-otp-msg" style="font-size:.78rem;color:#7A5A12;margin-bottom:.35rem"></div><label>WhatsApp OTP</label><input id="li-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 digit" onkeydown="if(event.key==='Enter')doLogin()"></div>
 <div style="margin-top:1.2rem"><button class="btn" id="li-btn" style="width:100%;justify-content:center" onclick="doLogin()">Sign in</button></div>
 <div class="login-err" id="li-err"></div>
 <div id="li-diag" style="display:none;margin-top:.8rem;padding:.6rem;border-radius:8px;background:#FDECEC;color:#B02A2A;font-size:.78rem;font-weight:700"></div>
