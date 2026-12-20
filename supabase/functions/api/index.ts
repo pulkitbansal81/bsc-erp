@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v33 — Supabase (device OTP)";
+const SERVER_BUILD = "srv sb-v34 — Supabase (ziva stock)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1116,6 +1116,28 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
   return { ok: true };
 }
 
+// ---------- v92: Ziva STOCK — wholesale stock batchwise (GET ?fn=zstock&key=ZIVA_KEY&q=...) ----------
+function zNorm(t: string) { return S(t).toLowerCase().replace(/(\d)\s*[x×*]\s*(\d)/g, "$1x$2").replace(/(\d)\s*(ft|feet|')/g, "$1ft").replace(/[^a-z0-9]+/g, " ").trim(); }
+function zLev1(a: string, b: string) { if (a === b) return true; const la = a.length, lb = b.length; if (Math.abs(la - lb) > 1) return false; let i = 0, j = 0, ed = 0; while (i < la && j < lb) { if (a[i] === b[j]) { i++; j++; continue; } if (++ed > 1) return false; if (la > lb) i++; else if (lb > la) j++; else { i++; j++; } } return ed + (la - i) + (lb - j) <= 1; }
+function zScore(q: string, name: string, code: string) {
+  const nq = zNorm(q); if (!nq) return 0; const nn = zNorm(name), nc = S(code).toLowerCase(); const hay = nn + " " + nc; const nw = nn.split(" ");
+  let sc = 0; for (const w of nq.split(" ")) { if (!w) continue; if (nw.includes(w) || nc === w) { sc += 3; continue; } if (hay.includes(w)) { sc += 2; continue; } if (w.length >= 3 && nw.some((x) => x.startsWith(w))) { sc += 1.5; continue; } if (w.length >= 4 && nw.some((x) => x.length >= 4 && zLev1(w, x))) { sc += 1; continue; } return 0; }
+  if (nn === nq) sc += 20; else if (nn.startsWith(nq)) sc += 5; return sc;
+}
+async function zivaStock(q: string, limit = 8) {
+  let D = memGet("zstock") as { items: Record<string, unknown>[]; stock: Record<string, unknown>[]; whs: Record<string, unknown>[] } | undefined;
+  if (!D) {
+    const [items, stock, whs] = await Promise.all([wsSel("ws_items", "code", 5000), wsRpc("ws_stock", {}) as Promise<Record<string, unknown>[]>, wsSel("ws_warehouses")]);
+    D = { items: (items as Record<string, unknown>[]).filter((i) => S(i.status) !== "Inactive"), stock: stock || [], whs: whs as Record<string, unknown>[] }; memSet("zstock", D, 60000);
+  }
+  const hits = D.items.map((i) => [zScore(q, S(i.name), S(i.code)), i] as [number, Record<string, unknown>]).filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0] || S(a[1].name).localeCompare(S(b[1].name))).slice(0, limit).map((x) => x[1]);
+  const whName = (c: string) => S((D!.whs.find((w) => w.code === c) || {}).name || c);
+  return hits.map((i) => {
+    const lines = D!.stock.filter((st) => st.item_code === i.code && Math.abs(Number(st.qty)) > 0.0001).map((st) => ({ wh: whName(S(st.warehouse_code)), batch: S(st.batch) || "(no batch)", qty: Math.round(Number(st.qty) * 100) / 100 })).sort((a, b) => a.wh.localeCompare(b.wh) || a.batch.localeCompare(b.batch));
+    const total = Math.round(lines.reduce((a, l) => a + l.qty, 0) * 100) / 100;
+    return { code: i.code, name: i.name, unit: S(i.unit || "Box"), total, batches: lines };
+  });
+}
 // ---------- decoy (kill switch) ----------
 async function decoyNoteWrite(tab: string, detail: string, user = "?") {
   try {
@@ -1454,6 +1476,13 @@ Deno.serve(async (req) => {
     else if (mode === "live") await decoySetFn(false, "Ziva");
     const on = (await getProp("DECOY_MODE")) === "1";
     return new Response(on ? "ON" : "OFF", { headers: { ...CORS, "Content-Type": "text/plain" } });
+  }
+  if (req.method === "GET" && url.searchParams.get("fn") === "zstock") { // v92: Ziva bot stock query
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try { const items = await zivaStock(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 8); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+    catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
   }
   if (req.method === "GET") return new Response(JSON.stringify({ ok: true, srv: SERVER_BUILD }), { headers: { ...CORS, "Content-Type": "application/json" } });
   try {
