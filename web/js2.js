@@ -1852,19 +1852,28 @@ if(co&&de) out.push({Company:co, Design:de, Rate:rt}); // v37: Rate col C
 }
 return out;
 }
-function ssCompanies(){ return [...new Set(ssMasterRows().map(r=>r.Company))].sort((a,b)=>a.localeCompare(b)); }
-function ssDesigns(co){ return ssMasterRows().filter(r=>r.Company.toLowerCase()===String(co).trim().toLowerCase()).map(r=>r.Design); }
-function ssDesignRows(co){ return ssMasterRows().filter(r=>r.Company.toLowerCase()===String(co).trim().toLowerCase()); }
+/* v94: sample kit = Item Master (kit ✓ items, rate = sample_rate ya P1 ÷ pcs/box). Kit set na ho to purani SampleSheet tab fallback. */
+function ssKitItems(){ return (window._wsLite||[]).filter(x=>x.kit); }
+function ssUsingKit(){ return ssKitItems().length>0; }
+function ssPcRate(x){ if(x.sample_rate!=null && x.sample_rate!=="") return num(x.sample_rate); const p=num(x.ppb), s1=num(x.sp1); return (p>0&&s1>0)? Math.round(s1/p*100)/100 : 0; }
+function ssCompanies(){
+if(ssUsingKit()){ const m={}; ssKitItems().forEach(x=>{ const n=x.cat_name||x.cat||"—"; m[n]=1; }); return Object.keys(m).sort((a,b)=>a.localeCompare(b)); }
+return [...new Set(ssMasterRows().map(r=>r.Company))].sort((a,b)=>a.localeCompare(b)); }
+function ssDesignRows(co){
+if(ssUsingKit()) return ssKitItems().filter(x=>String(x.cat_name||x.cat||"—").toLowerCase()===String(co).trim().toLowerCase()).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>({Company:co, Design:x.name, Rate:ssPcRate(x), Code:x.code}));
+return ssMasterRows().filter(r=>r.Company.toLowerCase()===String(co).trim().toLowerCase()); }
+function ssDesigns(co){ return ssDesignRows(co).map(r=>r.Design); }
 function ssWithPrice(){ return !!(window._ssPrice); }
 function ssLineTotal(x){ return (num(x.q)||1)*num(x.r); }
 function ssGrand(items){ return items.reduce((t,x)=>t+ssLineTotal(x),0); }
 /* v37: sheet ka price mode SheetComments ke saath nahi — items JSON mein har item ka r (rate) aur sheet-level flag SheetItems mein pehla element nahi; simple: items mein r, aur "withPrice" alag key sampSheetMeta */
 function sampSheetPrice(s){ try{ const a=JSON.parse(s.SheetItems||"[]"); return Array.isArray(a) && a.some(x=>x && x.wp); }catch(e){ return false; } }
-function openSampSheet(id){
+async function openSampSheet(id){
 const s=sampRows().find(x=>x.SampID===id); if(!s) return;
+busy(true,"Item master…"); try{ await wsLiteLoad(true); }catch(e){} busy(false); // v94: kit items Item Master se
 const cos=ssCompanies();
-if(!cos.length) return toast('SampleSheet tab khaali hai — B2B sheet ke "SampleSheet" tab mein Column A: Company, Column B: Design Name bharo, phir ⟳ Reload karke dobara try karo.', 5000);
-window._ssItems = sampSheetItems(s).map(x=>({co:x.co,de:x.de,q:x.q,r:num(x.r)}));
+if(!cos.length) return toast('Koi sample kit set nahi — Wholesale → Masters → Item Master mein items par "Kit" tick karo (ya purani SampleSheet tab bharo).', 6000);
+window._ssItems = sampSheetItems(s).map(x=>({co:x.co,de:x.de,q:x.q,r:num(x.r),code:x.code||""}));
 window._ssPrice = sampSheetPrice(s);
 openModal("🧾 Sampling Sheet — "+s.SampID, `
 <div class="total-box" style="margin-top:0">
@@ -1878,7 +1887,7 @@ ${s.SamplesList?`<div class="muted" style="margin-top:.4rem;font-size:.8rem">�
 <div style="display:flex;gap:.6rem;align-items:center;margin:.6rem 0;flex-wrap:wrap"><b style="font-size:.85rem">💰 Sheet with price?</b>
 <label style="display:flex;align-items:center;gap:.3rem;text-transform:none;font-weight:600;margin:0;cursor:pointer"><input type="radio" name="ss-wp" value="0" ${!window._ssPrice?'checked':''} onchange="window._ssPrice=false;renderSsItems()" style="width:auto"> Without price</label>
 <label style="display:flex;align-items:center;gap:.3rem;text-transform:none;font-weight:600;margin:0;cursor:pointer"><input type="radio" name="ss-wp" value="1" ${window._ssPrice?'checked':''} onchange="window._ssPrice=true;renderSsItems()" style="width:auto"> With price (rate/pc × qty = total)</label></div>
-<label>Select company — kaunsi company ki sample kit deni hai <span class="req">*</span></label>
+<label>Select ${ssUsingKit()?"category":"company"} — kaunsi kit deni hai <span class="req">*</span> ${ssUsingKit()?'<span class="muted" style="font-weight:400">(Item Master ke Kit ✓ items · rate = Sample ₹/pc ya P1 ÷ pcs/box)</span>':'<span class="muted" style="font-weight:400">(purani SampleSheet tab)</span>'}</label>
 <div style="display:flex;gap:.5rem;align-items:center">
 <select id="ss-co">${cos.map(c=>`<option>${esc(c)}</option>`).join("")}</select>
 <button type="button" class="btn small" style="white-space:nowrap" onclick="ssAddCompany()">＋ Add samples</button>
@@ -1886,7 +1895,7 @@ ${s.SamplesList?`<div class="muted" style="margin-top:.4rem;font-size:.8rem">�
 <p class="muted" style="font-size:.75rem;margin-top:.3rem">Company select karke ＋ Add dabao — us company ke saare designs neeche Qty 1 pc ke saath aa jayenge. Koi design nahi deni to ✕ se cut karo, zyada pc deni ho to qty badha do. Aur company ke samples add karne ho to fir se company select karke ＋ Add dabao.</p>
 <label>Apni marzi ki item — khud type karke add karo (optional)</label>
 <div style="display:grid;grid-template-columns:1fr 74px 84px auto;gap:.5rem;align-items:center">
-<input id="ss-cust-name" placeholder="Item / design ka naam likho…" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();ssAddCustom();}">
+<input id="ss-cust-name" list="ss-cust-dl" placeholder="Item Master se dhoondo (ya naya naam likho)…" autocomplete="off" oninput="ssCustType(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();ssAddCustom();}"><datalist id="ss-cust-dl"></datalist>
 <input type="number" id="ss-cust-qty" value="1" min="1" title="Qty (pc)">
 <input type="number" id="ss-cust-rate" placeholder="Rate/pc" min="0" step="0.01" title="Rate per pc (with-price sheet ke liye)">
 <button type="button" class="btn small" style="white-space:nowrap" onclick="ssAddCustom()">＋ Add item</button>
@@ -1903,7 +1912,7 @@ renderSsItems();
 function sampCanMap(){ return isAdmin() || /purchase/i.test(String(USER&&USER.Role||"")) || /wholesale/i.test(String(USER&&USER.Role||"")) || (window._wsTabs||[]).length>0; }
 async function sampMakeSO(id){
 const s=sampRows().find(x=>x.SampID===id); if(!s) return;
-const lines=sampSheetItems(s).map(x=>({co:String(x.co||"").trim(), de:String(x.de||"").trim(), pcs:num(x.q)||1, rate:num(x.r)})).filter(x=>x.de);
+const lines=sampSheetItems(s).map(x=>({co:String(x.co||"").trim(), de:String(x.de||"").trim(), pcs:num(x.q)||1, rate:num(x.r), code0:String(x.code||"")})).filter(x=>x.de);
 if(!lines.length) return toast("Sheet mein koi item nahi.");
 busy(true,"Items, dealers, mapping…");
 let parties=[], so=null, maps=[];
@@ -1914,7 +1923,7 @@ const items=window._wsLite||[]; const byCode={}; items.forEach(x=>byCode[x.code]
 const mk=k=>k.toLowerCase();
 const mapOf={}; maps.forEach(m=>{ mapOf[mk(m.category+"||"+m.design)]=m.item_code; mapOf[mk("*||"+m.design)]=m.item_code; });
 window._soRes = lines.map(l=>{
-let code=mapOf[mk(l.co+"||"+l.de)]||mapOf[mk("*||"+l.de)]||""; let st="map";
+let code=(l.code0 && items.some(x=>x.code===l.code0))? l.code0 : (mapOf[mk(l.co+"||"+l.de)]||mapOf[mk("*||"+l.de)]||""); let st="map"; // v94: sheet line ka apna code pehle
 if(!code){ const g=sampDesignGuess(l.de, items); code=g.code; st=g.st; }
 return Object.assign({}, l, {code, st, ppb:""});
 });
@@ -1977,7 +1986,7 @@ window._smRows=master.map(r=>{ const m=mapOf[(r.Company+"||"+r.Design).toLowerCa
 window._smQ="";
 openModal("🔗 Sampling kit ↔ Item Master mapping", `<div class="muted" style="font-size:.78rem">${master.length} designs. 🟢 saved · 🟢 exact (naam same) · 🟡 andaza · 🔴 nahi mila. "Sab exact save karo" se 100% match ek click mein save; 🟡 ko check karke sahi item chuno, phir Save.</div>
 <div style="display:flex;gap:.5rem;align-items:center;margin-top:.5rem;flex-wrap:wrap"><input placeholder="kit / design / item search…" oninput="window._smQ=this.value;sampMapDraw()" style="max-width:280px"><select onchange="window._smF=this.value;sampMapDraw()"><option value="">Sab</option><option value="none">🔴 nahi mila</option><option value="guess">🟡 andaza</option><option value="exact">🟢 exact (unsaved)</option><option value="map">🟢 saved</option></select><span id="sm-cnt" class="muted" style="font-size:.78rem"></span>
-<span style="margin-left:auto"><button class="btn small ghost" onclick="sampMapSaveExact()">✓ Sab exact save karo</button> <button class="btn small" onclick="sampMapSaveAll()">💾 Save changes</button></span></div>
+<span style="margin-left:auto"><button class="btn small ghost" onclick="sampMapSaveExact()">✓ Sab exact save karo</button> <button class="btn small" onclick="sampMapSaveAll()">💾 Save changes</button> <button class="btn small dark" title="Mapped designs ko Item Master mein Kit ✓ + Sample ₹/pc (purani sheet ka rate)" onclick="sampMapToKit()">📦 Mapped → Kit</button></span></div>
 <div class="tbl-wrap" style="margin-top:.5rem;max-height:60vh;overflow:auto"><table><thead style="position:sticky;top:0"><tr><th></th><th>Kit</th><th>Design</th><th>→ Item Master</th><th class="r">Pcs/Box</th></tr></thead><tbody id="sm-rows"></tbody></table></div>
 <div style="margin-top:.8rem"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
 try{ $("modal").style.maxWidth="1100px"; }catch(e){}
@@ -1995,19 +2004,28 @@ return `<tr style="${r.st==='none'?'background:#FFF3F3':r.st==='guess'?'backgrou
 function sampMapType(i, el){ const q=el.value; if(q.length<2) return; const hits=itmSearch(q, window._wsLite||[], x=>x.name, x=>x.code, 10); const dl=$("sm-dl-"+i); if(dl) dl.innerHTML=hits.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]">${esc(x.cat||"")}</option>`).join(""); }
 function sampMapPick(i, v){ const m=String(v||"").match(/\[([A-Z0-9-]+)\]\s*$/); const R=window._smRows[i]; if(m && (window._wsLite||[]).some(x=>x.code===m[1])){ R.code=m[1]; R.st="pick"; R.dirty=true; } else if(!String(v||"").trim()){ R.code=""; R.st="none"; R.dirty=true; } sampMapDraw(); }
 async function sampMapSaveRows(rows){ if(!rows.length) return toast("Kuch save karne ko nahi."); busy(true,"Saving mapping…"); try{ const r=await gsRun("wsSampMapSet",[rows.map(x=>({category:x.co, design:x.de, item_code:x.code}))]); busy(false); toast("Mapping saved ✓ ("+r.n+")"); rows.forEach(x=>{ x.dirty=false; x.st=x.code?"map":"none"; }); sampMapDraw(); }catch(e){ busy(false); toast(e.message); } }
+async function sampMapToKit(){ // v94: saved/exact mapped designs → ws_items.kit=true, sample_rate = purani sheet Rate
+const rows=(window._smRows||[]).filter(r=>r.code && (r.st==="map"||r.st==="exact"||r.st==="pick")); if(!rows.length) return toast("Pehle mapping save karo.");
+if(!confirm(rows.length+" items par Kit ✓ aur Sample ₹/pc (purani sheet ka rate) set hoga. Theek?")) return;
+busy(true,"Kit set…"); try{ const r=await gsRun("wsKitSet",[rows.map(x=>({code:x.code, kit:true, sample_rate:num(x.rate)||null}))]); busy(false); toast("Kit set ✓ ("+r.n+" items) — ab sampling sheet Item Master se banegi"); wsLiteLoad(true); }catch(e){ busy(false); toast(e.message); } }
 function sampMapSaveExact(){ sampMapSaveRows((window._smRows||[]).filter(r=>r.st==="exact" && r.code)); }
 function sampMapSaveAll(){ sampMapSaveRows((window._smRows||[]).filter(r=>r.dirty)); }
 /** Custom item — company list ke bahar wali item khud type karke add karo */
 const SS_CUSTOM_CO="Other Items";
+function ssCustType(el){ const q=el.value; if(q.length<2) return; const hits=itmSearch(q, window._wsLite||[], x=>x.name, x=>x.code, 10); const dl=$("ss-cust-dl"); if(dl) dl.innerHTML=hits.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]">${esc(x.cat_name||"")}${ssPcRate(x)?" · ₹"+ssPcRate(x)+"/pc":""}</option>`).join(""); }
 function ssAddCustom(){
 const nmEl=$("ss-cust-name"), qEl=$("ss-cust-qty");
-const nm=nmEl? nmEl.value.trim() : "", q=num(qEl? qEl.value : 1)||0;
+let nm=nmEl? nmEl.value.trim() : ""; const q=num(qEl? qEl.value : 1)||0;
 if(!nm) return toast("Item ka naam likho.");
 if(q<=0) return toast("Qty 1 ya zyada likho.");
 window._ssItems=window._ssItems||[];
+// v94: "[CODE]" ke saath chuna → Item Master item (code, category, default rate)
+let code="", co=SS_CUSTOM_CO, rate=num($("ss-cust-rate")&&$("ss-cust-rate").value);
+const m=nm.match(/\[([A-Z0-9-]+)\]\s*$/i); const it=m? (window._wsLite||[]).find(x=>x.code===m[1]) : (window._wsLite||[]).find(x=>itmNorm(x.name)===itmNorm(nm));
+if(it){ code=it.code; nm=it.name; co=it.cat_name||co; if(!rate) rate=ssPcRate(it); }
 const have=new Set(window._ssItems.map(x=>String(x.co+"||"+x.de).toLowerCase()));
-if(have.has(String(SS_CUSTOM_CO+"||"+nm).toLowerCase())) return toast('"'+nm+'" pehle se added hai — list mein qty badha do.');
-window._ssItems.push({co:SS_CUSTOM_CO, de:nm, q:q, r:num($("ss-cust-rate")&&$("ss-cust-rate").value)});
+if(have.has(String(co+"||"+nm).toLowerCase())) return toast('"'+nm+'" pehle se added hai — list mein qty badha do.');
+window._ssItems.push({co:co, de:nm, q:q, r:rate, code:code});
 nmEl.value=""; qEl.value=1; if($("ss-cust-rate")) $("ss-cust-rate").value=""; nmEl.focus();
 renderSsItems();
 toast(nm+" add ho gaya ✓");
@@ -2019,7 +2037,7 @@ const have=new Set(window._ssItems.map(x=>String(x.co+"||"+x.de).toLowerCase()))
 let added=0;
 ssDesignRows(co).forEach(r=>{ const de=r.Design;
 if(have.has(String(co+"||"+de).toLowerCase())) return;
-window._ssItems.push({co:co, de:de, q:1, r:num(r.Rate)}); added++;
+window._ssItems.push({co:co, de:de, q:1, r:num(r.Rate), code:r.Code||""}); added++;
 });
 renderSsItems();
 toast(added? co+" ke "+added+" designs add ho gaye ✓ (Qty 1 pc)" : co+" ke saare designs pehle se added hain");
@@ -4908,7 +4926,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v93 — dealer phones (multi, inline, Excel)";
+window._BUILD = "BUILD v94 — sample kit in Item Master";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

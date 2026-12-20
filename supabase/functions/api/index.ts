@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v35 — Supabase (ziva who, party phones)";
+const SERVER_BUILD = "srv sb-v36 — Supabase (sample kit)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -367,7 +367,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
+  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -404,6 +404,7 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if (fn === "wsBatchSplit" && !wsHasRight(perms.rights, "stock.split")) throw new Error("Batch split ka right nahi hai");
   if ((fn === "wsItemMerge" || fn === "wsItemReviewOk") && !wsHasRight(perms.rights, "item.merge")) throw new Error("Item merge ka right nahi hai");
   if (fn === "wsPpbSet" && !wsHasRight(perms.rights, S(args?.[0]) === "cat" ? "cat.edit" : "item.edit")) throw new Error("Edit ka right nahi hai");
+  if (fn === "wsKitSet" && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
   if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
   if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
   if (fn === "wsMasterSave" && S(args?.[0]) === "party" && (args?.[1] as Record<string, unknown>)?.opening_balance !== undefined) { const o = args?.[1] as Record<string, unknown>; if (S(o.code)) delete o.opening_balance; } // v61: opening balance sirf Admin badle (naya party add par allowed)
@@ -1083,6 +1084,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsBootstrap": return { ...D, srv: SERVER_BUILD, perms, me: ctx.u, items: isAdminRole(ur.role) ? D.items : D.items.map((i) => ({ ...i, purchase_price: null })) };
     case "estWsItems": return D.items.map((i) => ({ code: i.code, name: i.name, cat: i.category_code, sp1: i.sp1, sp2: i.sp2, special: false, unit: i.unit, review: false, ppb: 4 }));
     case "wsPartiesLite": return D.parties.map((p) => ({ code: p.code, name: p.name, ptype: p.ptype }));
+    case "estWsCats": return D.cats.map((c) => ({ code: c.code, name: c.name, ppb: c.pcs_per_box }));
     case "estWsSoInfo": return [];
     case "wsCashbookRange": { const from = S(args?.[0]), to = S(args?.[1]);
       const entries = [...D.payments.filter((p) => p.source === "Cash" && S(p.pdate) >= from && S(p.pdate) <= to).map((p) => ({ d: p.pdate, t: hhmm(p.created_at), kind: p.direction, who: p.party_name, detail: p.notes, by: p.created_by, amount: p.amount, ref: p.pno, src: "ws_pay" })),
@@ -1352,6 +1354,8 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       }
       case "wsPartiesLite": return await wsRpc("ws_parties_lite", {}); // v72: koi bhi logged-in (sampling → SO dealer chunne ke liye)
       case "wsSampMapAll": return await wsRpc("ws_samp_map_all", {}); // v84
+      case "estWsCats": return await wsRpc("ws_cats_lite", {}); // v94: sampling sheet category dropdown
+      case "wsKitSet": return await wsRpc("ws_kit_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v94 (item.edit)
       case "wsSampMapSet": return await wsRpc("ws_samp_map_set", { p_rows: args?.[0] || [], p_by: ur.name });
       case "sampWsSo": { // v72: sampling sheet → wholesale Sales Order
         const v = { ...((args?.[2] || {}) as Record<string, unknown>), created_by: ur.name };
