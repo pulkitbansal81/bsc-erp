@@ -114,6 +114,7 @@ ${rv.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td class=
 ${(()=>{ if(!isAdmin()) return ""; const spl=wsItems().filter(i=>i.special && (i.purchase_price==null || i.purchase_price==="")); return spl.length? sec('spl','⭐ Spl items — purchase price pending ('+spl.length+')','',`<div class="muted" style="font-size:.78rem">Retail estimate se "Add Spl Item" ke through bane items — purchase price aur sahi category bharo.</div>
 <div class="tbl-wrap"><table><tr><th>Code</th><th>Item</th><th>Category</th><th>Added by</th><th></th></tr>
 ${spl.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td class="muted">${esc(i.created_by||"")} · ${esc(String(i.created_at||"").slice(0,10))}</td><td style="white-space:nowrap">${wsRight("item.merge")?`<button class="btn small dark" title="Duplicate? asli item mein merge karo" onclick="wsItemMergeForm('${i.code}')">⇄</button> `:""}${wsRight("item.edit")?`<button class="btn small" onclick="wsEditItem('${i.code}')">✎ Bharo</button>`:""}${wsRight("item.del")?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("")}</table></div>`) : ""; })()}
+${wsPhotoPendHtml()}
 ${sec('items','📦 Item Master ('+wsItems().length+')',(wsRight("item.add")?'<button class="btn small" onclick="wsEditItem()">＋ Add Item</button> ':'')+(wsRight("item.edit")?'<button class="btn small dark" title="Bahut si photos ek saath — file ka naam = item ka naam" onclick="wsBulkPhotos()">📷 Bulk photos</button> ':'')+(isAdmin()?'<button class="btn small ghost" onclick="wsPriceXlsDownload()">⬇ Price Excel</button> <button class="btn small dark" onclick="wsPriceXlsUpload()">⬆ Upload prices</button>':''),`<div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
 <input placeholder="Search item / code…" value="${esc(window._wsItQ||'')}" oninput="wsItemsFilter(this.value,null)" id="ws-itq" style="max-width:300px">
 <select onchange="wsItemsFilter(null,this.value)" style="max-width:260px"><option value="">All categories</option>${wsCats().map(c=>`<option value="${esc(c.code)}" ${window._wsItCat===c.code?'selected':''}>${esc(c.name)}</option>`).join("")}</select>
@@ -248,6 +249,18 @@ $("wsph-prev").innerHTML=`<div class="card" style="padding:.6rem .8rem"><b>${row
 }catch(err){ busy(false); toast("File padh nahi paya: "+err.message); } }; rd.readAsArrayBuffer(f);
 }
 async function wsPhoneXlsSave(){ const rows=window._wsphRows||[]; if(!rows.length) return toast("Kuch update nahi."); busy(true,"Phones update…"); try{ const r=await gsRun("wsPartyPhonesSet",[rows.map(x=>({code:x.code, phone:x.phone}))]); busy(false); closeModal(); toast(r.n+" dealers ke phone update ✓"); wsReload(); }catch(e){ busy(false); toast(e.message); } }
+/* ===== v96.1: imported photos pending (item nahi mila) ===== */
+function wsPhotoPendHtml(){ if(!wsRight("item.edit")) return ""; const L=window._wsPhotoPend;
+if(L===undefined){ window._wsPhotoPend=null; gsRun("wsPhotoPending",[]).then(r=>{ window._wsPhotoPend=r||[]; if((r||[]).length) render(); }).catch(()=>{ window._wsPhotoPend=[]; }); return ""; }
+if(!L||!L.length) return "";
+return sec('ppend','📷 Imported photos — item nahi mila ('+L.length+')','',`<div class="muted" style="font-size:.78rem">Purani sheet se aayi photos jinka naam Item Master se match nahi hua. Item chuno → ✓ (photo + finish/sqft us item par lag jaayenge), ya ✖ hatao.</div>
+<div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table><tr><th></th><th>Sheet name</th><th>Finish · Sqft · Pcs</th><th>→ Item</th><th></th></tr>
+${L.map((p,ix)=>`<tr><td><img src="${esc(p.url)}" loading="lazy" style="width:44px;height:44px;object-fit:cover;border-radius:4px;cursor:zoom-in" onclick="openModal('${esc(p.name).replace(/'/g,"\\'")}','<img src=&quot;${esc(p.url)}&quot; style=&quot;max-width:100%;max-height:70vh&quot;>')"></td><td><b>${esc(p.name)}</b></td><td class="muted" style="font-size:.8rem">${esc(p.finish||"")}${p.sqft?" · "+esc(p.sqft)+" sqft":""}${p.pcs?" · "+esc(p.pcs)+" pcs":""}</td><td><input list="ws-pp-dl" id="ws-pp-${ix}" placeholder="item dhoondo…" value="${esc(wsPhotoPendGuess(p.name))}" style="width:240px;padding:.2rem .3rem;font-size:.82rem" oninput="wsBulkPickType(0,this)"></td><td style="white-space:nowrap"><button class="btn small" style="background:var(--ok)" onclick="wsPhotoPendAssign(${ix})">✓</button> <button class="btn small danger ghost" onclick="wsPhotoPendAssign(${ix},true)">✖</button></td></tr>`).join("")}</table></div><datalist id="ws-pp-dl"></datalist>`); }
+function wsPhotoPendGuess(name){ const clean=String(name).replace(/\(\s*\d+\s*pcs?\s*\)/ig," ").replace(/^\s*\d+(\.\d+)?\s*[x×*]\s*\d+(\.\d+)?\s*/i," ").trim(); const h=itmSearch(clean, wsItems().filter(i=>i.status!=="Inactive"), x=>x.name, x=>x.code, 1); return h.length? h[0].name : ""; }
+async function wsPhotoPendAssign(ix, discard){ let code="";
+if(!discard){ const v=($("ws-pp-"+ix)||{}).value||""; const it=wsItems().find(x=>x.name===v)||wsItems().find(x=>itmNorm(x.name)===itmNorm(v)); if(!it) return toast("Pehle sahi item chuno."); code=it.code; }
+else if(!confirm("Ye photo hata dein?")) return;
+busy(true,"…"); try{ await gsRun("wsPhotoPendingSet",[ix,code]); window._wsPhotoPend.splice(ix,1); if(code){ const it=wsItemByCode(code); if(it){ it.photo_url="pending"; } window.WS=null; await wsLoad(true); } busy(false); render(); }catch(e){ busy(false); toast(e.message); } }
 /* ===== v96: item photos + attrs ===== */
 function wsPhotoCell(i, canE){
 const img=i.photo_url?`<img src="${esc(i.photo_url)}" loading="lazy" title="${esc(i.name)}" style="width:34px;height:34px;object-fit:cover;border-radius:4px;border:1px solid var(--line);vertical-align:middle;cursor:zoom-in" onclick="wsPhotoView('${i.code}')">`:"";
@@ -1467,5 +1480,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v39 — item photos + attrs";
+window._WS_BUILD="WS v39.1 — photo import review";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

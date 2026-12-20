@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v37 — Supabase (item photos/attrs)";
+const SERVER_BUILD = "srv sb-v37.1 — Supabase (photo import)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -367,7 +367,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsItemPhoto: "masters", wsItemAttrs: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
+  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsItemPhoto: "masters", wsItemAttrs: "masters", wsPhotoPending: "masters", wsPhotoPendingSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -405,7 +405,7 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if ((fn === "wsItemMerge" || fn === "wsItemReviewOk") && !wsHasRight(perms.rights, "item.merge")) throw new Error("Item merge ka right nahi hai");
   if (fn === "wsPpbSet" && !wsHasRight(perms.rights, S(args?.[0]) === "cat" ? "cat.edit" : "item.edit")) throw new Error("Edit ka right nahi hai");
   if (fn === "wsKitSet" && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
-  if ((fn === "wsItemPhoto" || fn === "wsItemAttrs") && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
+  if ((fn === "wsItemPhoto" || fn === "wsItemAttrs" || fn === "wsPhotoPendingSet") && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
   if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
   if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
   if (fn === "wsMasterSave" && S(args?.[0]) === "party" && (args?.[1] as Record<string, unknown>)?.opening_balance !== undefined) { const o = args?.[1] as Record<string, unknown>; if (S(o.code)) delete o.opening_balance; } // v61: opening balance sirf Admin badle (naya party add par allowed)
@@ -852,6 +852,82 @@ async function zivaPics(q: string, limit = 6) {
     .filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0] || S(a[1].name).localeCompare(S(b[1].name))).slice(0, limit).map((x) => x[1]);
   return hits.map((i) => ({ code: i.code, name: i.name, cat: cn[S(i.category_code)] || "", finish: S(i.finish), sqft: i.sqft_per_box, ppb: i.pcs_per_box, photo: S(i.photo_url) }));
 }
+// v96.1: photo/attrs import from old "item list" sheet (Apps Script POST ?fn=zpicimport&key=) — server-side item match
+type PicRow = { name: string; finish?: string; sqft?: unknown; pcs?: unknown; notes?: string; b64?: string; mime?: string; row?: unknown };
+type PendPic = { name: string; url: string; finish: string; sqft: string; pcs: string; notes: string; at: string };
+function picStrip(t: string) { return zNorm(S(t).replace(/\(\s*\d+\s*pcs?\s*\)/ig, " ").replace(/^\s*\d+(\.\d+)?\s*[x×*]\s*\d+(\.\d+)?\s*/i, " ")); }
+function picSize(t: string) { const m = S(t).match(/^\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i); return m ? (m[1] + "x" + m[2]).toLowerCase() : ""; }
+async function picItems() {
+  let D = memGet("picitems") as { code: string; name: string; cat: string; n: string; st: string; sz: string; photo: string }[] | undefined;
+  if (D) return D;
+  const [items, cats] = await Promise.all([wsSel("ws_items", "code", 5000), wsSel("ws_categories")]);
+  const cn: Record<string, string> = {}; (cats as Record<string, unknown>[]).forEach((c) => { cn[S(c.code)] = S(c.name); });
+  D = (items as Record<string, unknown>[]).filter((i) => S(i.status) !== "Inactive").map((i) => { const cat = cn[S(i.category_code)] || ""; return { code: S(i.code), name: S(i.name), cat, n: zNorm(S(i.name)), st: picStrip(S(i.name)), sz: picSize(S(i.name)) || picSize(cat), photo: S(i.photo_url) }; });
+  memSet("picitems", D, 120000); return D;
+}
+function picMatch(name: string, items: Awaited<ReturnType<typeof picItems>>) {
+  const n = zNorm(name); if (!n) return null;
+  let h = items.filter((i) => i.n === n); if (h.length === 1) return h[0];
+  const st = picStrip(name), sz = picSize(name);
+  h = items.filter((i) => i.st === st && (!sz || !i.sz || i.sz === sz)); if (h.length === 1) return h[0];
+  if (h.length > 1 && sz) { const h2 = h.filter((i) => i.sz === sz); if (h2.length === 1) return h2[0]; }
+  return null;
+}
+async function picPendingGet(): Promise<PendPic[]> { try { return JSON.parse((await getProp("PHOTO_IMPORT_PENDING")) || "[]"); } catch { return []; } }
+async function picPendingSet(l: PendPic[]) { await setProp("PHOTO_IMPORT_PENDING", JSON.stringify(l.slice(-2000))); }
+async function picStore(path: string, b64: string, mime: string) {
+  await photoBucket();
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const { error } = await SB.storage.from(PHOTO_BUCKET).upload(path, bin, { contentType: mime || "image/jpeg", upsert: true, cacheControl: "31536000" });
+  if (error) throw new Error("Photo save: " + error.message);
+  return SB.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl + "?v=" + Date.now().toString(36);
+}
+async function picApplyAttrs(code: string, r: { finish?: string; sqft?: unknown; pcs?: unknown; notes?: string }, url: string | null) {
+  const u: Record<string, unknown> = {};
+  if (S(r.finish).trim()) u.finish = S(r.finish).trim();
+  if (Number(r.sqft) > 0) u.sqft_per_box = Number(r.sqft);
+  if (S(r.notes).trim()) u.notes = S(r.notes).trim();
+  if (url) u.photo_url = url;
+  if (Object.keys(u).length) await SB.from("ws_items").update(u).eq("code", code);
+  if (Number(r.pcs) > 0) await SB.from("ws_items").update({ pcs_per_box: Number(r.pcs) }).eq("code", code).is("pcs_per_box", null);
+}
+async function zivaPicImport(rows: PicRow[]) {
+  const items = await picItems(); const out = { matched: 0, had: 0, pending: 0, attrs: 0, names: [] as string[] };
+  const pend = await picPendingGet(); let pendDirty = false;
+  for (const r of rows) {
+    const name = S(r.name).trim(); if (!name) continue;
+    const it = picMatch(name, items);
+    if (it) {
+      let url: string | null = null;
+      if (r.b64) { if (it.photo) out.had++; else { url = await picStore("items/" + it.code.replace(/[^A-Za-z0-9_-]+/g, "_") + ".jpg", r.b64, S(r.mime)); it.photo = url; out.matched++; } }
+      await picApplyAttrs(it.code, r, url); out.attrs++;
+    } else if (r.b64) {
+      const slug = name.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80) + "_" + Date.now().toString(36);
+      const url = await picStore("import/" + slug + ".jpg", r.b64, S(r.mime));
+      pend.push({ name, url, finish: S(r.finish), sqft: S(r.sqft), pcs: S(r.pcs), notes: S(r.notes), at: nowIST() }); pendDirty = true; out.pending++; out.names.push(name);
+    } else { out.names.push(name); }
+  }
+  if (pendDirty) await picPendingSet(pend);
+  memSet("zstock", undefined, 0);
+  return out;
+}
+// Admin/item.edit: pending photo → item
+async function wsPhotoPendingSet(ix: number, code: string, by: string) {
+  const pend = await picPendingGet(); const p = pend[ix]; if (!p) throw new Error("Pending entry nahi mila (refresh karo)");
+  if (code) {
+    const { data: it } = await SB.from("ws_items").select("code").eq("code", code).maybeSingle(); if (!it) throw new Error("Item nahi mila");
+    const src = decodeURIComponent(p.url.split("/" + PHOTO_BUCKET + "/")[1] || "").split("?")[0];
+    const dst = "items/" + code.replace(/[^A-Za-z0-9_-]+/g, "_") + ".jpg";
+    const { data: blob, error } = await SB.storage.from(PHOTO_BUCKET).download(src); if (error || !blob) throw new Error("Import file nahi mili");
+    const bin = new Uint8Array(await blob.arrayBuffer());
+    const { error: e2 } = await SB.storage.from(PHOTO_BUCKET).upload(dst, bin, { contentType: "image/jpeg", upsert: true, cacheControl: "31536000" }); if (e2) throw new Error(e2.message);
+    const url = SB.storage.from(PHOTO_BUCKET).getPublicUrl(dst).data.publicUrl + "?v=" + Date.now().toString(36);
+    await picApplyAttrs(code, p, url);
+    await SB.storage.from(PHOTO_BUCKET).remove([src]);
+    try { await accessLog(by, by, "", "item-photo", code + " from import " + p.name, 1); } catch { /* */ }
+  } else { const src = decodeURIComponent(p.url.split("/" + PHOTO_BUCKET + "/")[1] || "").split("?")[0]; await SB.storage.from(PHOTO_BUCKET).remove([src]); }
+  pend.splice(ix, 1); await picPendingSet(pend); memSet("picitems", undefined, 0); return { n: pend.length };
+}
 async function saveTaskFile(dataUrl: string, filename: string) {
   if (!dataUrl || dataUrl.indexOf(",") < 0) return { url: "" };
   return { url: await storageSave("task-attachments", filename || "file", dataUrl) };
@@ -1143,7 +1219,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsExpCats": return ["Cartage", "Vehicle Repair", "Tea / Refreshment", "Salary", "Stationery", "Loading", "Diesel", "Office Misc"].map((n) => ({ name: n }));
     case "wsLists": return { VEHICLE: ["PB10 AB 1234", "PB10 CD 5678"], SALARY: ["Gurpreet", "Sonu", "Raju"], AUTO: ["Sachin", "Anil"] };
     case "wsExpSummary": return [];
-    case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": return [];
+    case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": case "wsPhotoPending": return [];
     case "wsPermsAll": return {};
     case "wsSoInfo": case "wsPoInfo": return null;
   }
@@ -1439,6 +1515,8 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsItemUsage": return await wsRpc("ws_item_usage", { p_code: S(args?.[0]) }); // v82
       case "wsKitSet": return await wsRpc("ws_kit_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v94 (item.edit)
       case "wsItemPhoto": return await wsItemPhoto(S(args?.[0]), S(args?.[1]), ur.name); // v96: item photo → Storage (null/"" = remove)
+      case "wsPhotoPending": return await picPendingGet(); // v96.1
+      case "wsPhotoPendingSet": return await wsPhotoPendingSet(Number(args?.[0]), S(args?.[1]), ur.name);
       case "wsItemAttrs": return await wsRpc("ws_item_attrs_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v96 bulk attrs
       case "wsPpbSet": return await wsRpc("ws_ppb_set", { p_kind: S(args?.[0]), p_code: S(args?.[1]), p_ppb: Number(args?.[2]) || 0, p_by: ur.name }); // v84.1 inline pcs/box
       case "wsItemMerge": return await wsRpc("ws_item_merge", { p_src: S(args?.[0]), p_dst: S(args?.[1]), p_by: ur.name }); // v83
@@ -1555,6 +1633,12 @@ Deno.serve(async (req) => {
     if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
     if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
     try { const items = await zivaPics(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 6); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+    catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+  }
+  if (req.method === "POST" && url.searchParams.get("fn") === "zpicimport") { // v96.1: Apps Script photo/attrs import
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try { const b = await req.json(); const out = await zivaPicImport(((b && b.rows) || []) as PicRow[]); return new Response(JSON.stringify({ ok: true, ...out }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
     catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
   }
   if (req.method === "GET") return new Response(JSON.stringify({ ok: true, srv: SERVER_BUILD }), { headers: { ...CORS, "Content-Type": "application/json" } });
