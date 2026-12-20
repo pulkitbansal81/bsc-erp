@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v31 — Supabase (admin pay/exp edit)";
+const SERVER_BUILD = "srv sb-v32 — Supabase (wholesale decoy)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -963,6 +963,84 @@ async function impersonateEnd(target: string) {
   return true;
 }
 
+// ---------- v90: wholesale DECOY (kill mode) — deterministic dummy data; writes swallowed ----------
+function dRng(seed: number) { let x = seed >>> 0; return () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 4294967296; }; }
+function dDate(daysAgo: number) { const d = new Date(Date.now() + 330 * 60000); d.setUTCDate(d.getUTCDate() - daysAgo); return d.toISOString().slice(0, 10); }
+function decoyWsData() {
+  const r = dRng(20261220);
+  const catN = ["2X2 GVT", "2X4 GVT", "12X24 WALL", "12X18 WALL", "16X16 FLOOR", "4X6 SLAB", "ADHESIVE", "SANITARY"];
+  const cats = catN.map((n, i) => ({ code: "CAT" + String(i + 1).padStart(3, "0"), name: n, status: "Active", pcs_per_box: [4, 2, 5, 6, 4, 1, 1, 1][i] }));
+  const adj = ["ROYAL", "CLASSIC", "ONYX", "PEARL", "SILVER", "GOLDEN", "COTTON", "SAND", "FOREST", "OCEAN", "IVORY", "SMOKE"], col = ["CREMA", "GREY", "BEIGE", "WHITE", "BROWN", "BLACK", "BLUE", "NATURAL"];
+  const items: Record<string, unknown>[] = [];
+  for (let i = 0; i < 64; i++) { const c = cats[i % cats.length]; const nm = (c.name.split(" ")[0]) + " " + adj[i % adj.length] + " " + col[(i * 7) % col.length] + (i % 5 === 0 ? " LT" : i % 7 === 0 ? " DK" : "");
+    const pp = Math.round(180 + r() * 900); items.push({ code: "ITM" + String(i + 1).padStart(4, "0"), name: nm, category_code: c.code, sp1: pp + 60, sp2: pp + 40, purchase_price: pp, status: "Active", special: false, unit: c.name === "ADHESIVE" ? "Bags" : "Box", pcs_per_box: null, review: false, created_by: "system", created_at: dDate(200) + "T10:00:00" }); }
+  const pn = ["Shree Ram Traders", "Guru Nanak Ceramics", "New Punjab Sanitary", "Balaji Tiles House", "Jai Mata Di Marbles", "Modern Bath Studio", "Sai Kripa Tiles", "Ganpati Sanitation", "Lucky Ceramics", "Royal Tile Point", "Om Shanti Traders", "Dhillon Building Mart", "Bhagat Tiles", "Sunrise Sanitary", "Khalsa Hardware", "Apex Ceramic World", "Sharma Tile Depot", "Verma Bath Gallery", "Mahavir Traders", "Unique Tiles & Marbles", "Ambey Sanitary", "Shivam Ceramics", "Gill Tiles", "Deep Sanitary Store", "Bansal Branch Store"];
+  const parties = pn.map((n, i) => ({ code: "P" + String(1001 + i), name: n, phone: "98" + String(10000000 + Math.floor(r() * 89999999)), ptype: i % 9 === 8 ? "SUPPLIER" : "CUSTOMER", credit: 0, price_list: i % 3 ? "P1" : "P2", opening_balance: Math.round(r() * 80000) - 20000, status: "Active" }));
+  const whs = [{ code: "WH0001", name: "Main Godown", status: "Active" }, { code: "WH0002", name: "Godown 2", status: "Active" }];
+  const vouchers: Record<string, unknown>[] = []; let sv = 1200, sr = 40, pv = 310, ho = 95;
+  for (let d = 28; d >= 0; d--) {
+    const n = 1 + Math.floor(r() * 4);
+    for (let k = 0; k < n; k++) {
+      const t = r(); const vt = t < 0.72 ? "SALE" : t < 0.8 ? "SRETURN" : t < 0.9 ? "PURCHASE" : "HOLD";
+      const p = vt === "PURCHASE" ? parties[8] : parties[Math.floor(r() * 24)];
+      const its: Record<string, unknown>[] = []; let tot = 0; const ni = 1 + Math.floor(r() * 4);
+      for (let j = 0; j < ni; j++) { const it = items[Math.floor(r() * items.length)]; const q = 2 + Math.floor(r() * 30); const pr = vt === "PURCHASE" ? Number(it.purchase_price) : Number(it.sp1); its.push({ item_code: it.code, item_name: it.name, warehouse_code: "WH0001", batch: "B" + (10 + Math.floor(r() * 9)), qty: q, price: pr, amount: q * pr, unit: it.unit, retail_price: Number(it.sp1) + 80, narration: "", pcs: null }); tot += q * pr; }
+      const cart = vt === "SALE" && r() < 0.4 ? 300 : 0; const gt = Math.round(tot + cart);
+      const vno = vt === "SALE" ? "SV" + String(sv++).padStart(4, "0") : vt === "SRETURN" ? "SR" + String(sr++).padStart(4, "0") : vt === "PURCHASE" ? "PV" + String(pv++).padStart(4, "0") : "HO" + String(ho++).padStart(4, "0");
+      vouchers.push({ vno, vtype: vt, vdate: dDate(d), party_code: p.code, party_name: p.name, cartage: cart, unloading: 0, items_total: tot, grand_total: gt, round_off: gt - tot - cart, disc_pct: 0, disc_amt: 0, delivery_address: "", delivery_phone: "", driver: ["Gurpreet", "Sonu", "Raju", ""][Math.floor(r() * 4)], notes: "", status: vt === "HOLD" ? "Open" : "Active", created_by: ["Piyush", "Arun", "Sudesh"][Math.floor(r() * 3)], created_at: dDate(d) + "T" + String(9 + Math.floor(r() * 9)).padStart(2, "0") + ":" + String(Math.floor(r() * 60)).padStart(2, "0") + ":00", dispatch_status: vt === "SALE" ? (d > 1 ? "Dispatched" : "Pending") : "", so_tag: vt === "HOLD" ? "Pending" : "", delivery_type: "Delivery", src_est: "", customer_name: "", customer_phone: "", items: its });
+    }
+  }
+  const payments: Record<string, unknown>[] = []; let wp = 700;
+  for (let d = 28; d >= 0; d--) { const n = Math.floor(r() * 3); for (let k = 0; k < n; k++) { const p = parties[Math.floor(r() * 24)]; const src = ["Cash", "Cash", "NEFT BSC", "GPay Others", "Cheque"][Math.floor(r() * 5)];
+    payments.push({ pno: "WP" + String(wp++).padStart(4, "0"), pdate: dDate(d), party_code: p.code, party_name: p.name, amount: Math.round((2000 + r() * 48000) / 100) * 100, direction: r() < 0.9 ? "IN" : "OUT", source: src, source_detail: src === "Cheque" ? String(100000 + Math.floor(r() * 899999)) : "", notes: "", status: "Active", check_status: src === "Cheque" && d < 3 ? "Pending" : "Approved", created_by: ["Piyush", "Jaspreet"][Math.floor(r() * 2)], created_at: dDate(d) + "T12:00:00" }); } }
+  const expenses: Record<string, unknown>[] = []; let we = 400; const heads = ["Cartage", "Vehicle Repair", "Tea / Refreshment", "Salary", "Stationery", "Loading", "Diesel", "Office Misc"];
+  for (let d = 28; d >= 0; d--) { const n = Math.floor(r() * 2.4); for (let k = 0; k < n; k++) { expenses.push({ eno: "WE" + String(we++).padStart(4, "0"), edate: dDate(d), amount: Math.round(100 + r() * 2900), category: heads[Math.floor(r() * heads.length)], detail: "", source: r() < 0.85 ? "Cash" : "GPay", notes: "", status: "Active", created_by: "Piyush", created_at: dDate(d) + "T17:00:00" }); } }
+  const stock: Record<string, unknown>[] = []; items.forEach((it, i) => { const nb = 1 + (i % 3); for (let b = 0; b < nb; b++) stock.push({ item_code: it.code, warehouse_code: b === 2 ? "WH0002" : "WH0001", batch: "B" + (11 + b), qty: Math.round(r() * 120) }); });
+  const balances = parties.map((p) => ({ code: p.code, balance: Number(p.opening_balance) + vouchers.filter((v) => v.party_code === p.code && v.vtype === "SALE").reduce((a, v) => a + Number(v.grand_total), 0) - payments.filter((x) => x.party_code === p.code && x.direction === "IN").reduce((a, x) => a + Number(x.amount), 0) }));
+  return { cats, items, parties, whs, vouchers, payments, expenses, stock, balances };
+}
+let _decoyWsCache: ReturnType<typeof decoyWsData> | null = null;
+async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> {
+  const D = _decoyWsCache || (_decoyWsCache = decoyWsData());
+  const ur = await userRec(ctx.u); const perms = await wsPermsOf(ur, ctx.u);
+  const hhmm = (s: unknown) => S(s).slice(11, 16);
+  switch (fn) {
+    case "wsBootstrap": return { ...D, srv: SERVER_BUILD, perms, me: ctx.u, items: isAdminRole(ur.role) ? D.items : D.items.map((i) => ({ ...i, purchase_price: null })) };
+    case "estWsItems": return D.items.map((i) => ({ code: i.code, name: i.name, cat: i.category_code, sp1: i.sp1, sp2: i.sp2, special: false, unit: i.unit, review: false, ppb: 4 }));
+    case "wsPartiesLite": return D.parties.map((p) => ({ code: p.code, name: p.name, ptype: p.ptype }));
+    case "estWsSoInfo": return [];
+    case "wsCashbookRange": { const from = S(args?.[0]), to = S(args?.[1]);
+      const entries = [...D.payments.filter((p) => p.source === "Cash" && S(p.pdate) >= from && S(p.pdate) <= to).map((p) => ({ d: p.pdate, t: hhmm(p.created_at), kind: p.direction, who: p.party_name, detail: p.notes, by: p.created_by, amount: p.amount, ref: p.pno, src: "ws_pay" })),
+        ...D.expenses.filter((e) => e.source === "Cash" && S(e.edate) >= from && S(e.edate) <= to).map((e) => ({ d: e.edate, t: hhmm(e.created_at), kind: "OUT", who: e.category, detail: e.detail, by: e.created_by, amount: e.amount, ref: e.eno, src: "ws_exp" }))].sort((a, b) => S(a.d).localeCompare(S(b.d)) || S(a.t).localeCompare(S(b.t)));
+      const bank = [...D.payments.filter((p) => p.source !== "Cash" && S(p.pdate) >= from && S(p.pdate) <= to).map((p) => ({ d: p.pdate, t: hhmm(p.created_at), kind: p.direction, who: p.party_name, source: p.source, detail: p.source_detail, by: p.created_by, amount: p.amount, ref: p.pno, check: p.check_status, src: "ws_pay" })),
+        ...D.expenses.filter((e) => e.source !== "Cash" && S(e.edate) >= from && S(e.edate) <= to).map((e) => ({ d: e.edate, t: hhmm(e.created_at), kind: "OUT", who: e.category, source: e.source, detail: e.detail, by: e.created_by, amount: e.amount, ref: e.eno, check: "Approved", src: "ws_exp" }))];
+      return { from, to, opening_at_from: 48250, open_from: dDate(60), entries, bank, openings: [{ date: dDate(60), amount: 48250, by: "Admin" }] }; }
+    case "wsCashbook": return await decoyWs("wsCashbookRange", [args?.[0], args?.[0]], ctx);
+    case "wsPartyLedger": { const pc = S(args?.[0]);
+      return [...D.vouchers.filter((v) => v.party_code === pc && v.status === "Active" && ["SALE", "SRETURN", "PURCHASE"].includes(S(v.vtype))).map((v) => ({ ref: v.vno, kind: v.vtype, d: v.vdate, amt: v.grand_total, source: "", notes: "", created_at: v.created_at, check_status: "Approved", delta: v.vtype === "SALE" ? Number(v.grand_total) : -Number(v.grand_total), marked: false })),
+        ...D.payments.filter((p) => p.party_code === pc).map((p) => ({ ref: p.pno, kind: p.direction === "IN" ? "RECEIPT" : "PAYMENT", d: p.pdate, amt: p.amount, source: p.source, notes: "", created_at: p.created_at, check_status: p.check_status, delta: p.check_status !== "Approved" ? 0 : (p.direction === "IN" ? -Number(p.amount) : Number(p.amount)), marked: false }))].sort((a, b) => S(a.d).localeCompare(S(b.d))); }
+    case "wsItemLedger": { const ic = S(args?.[0]); const out: unknown[] = [];
+      D.vouchers.forEach((v) => (v.items as Record<string, unknown>[]).forEach((i) => { if (i.item_code === ic) out.push({ vno: v.vno, vtype: v.vtype, vdate: v.vdate, party_name: v.party_name, status: v.status, created_at: v.created_at, notes: "", warehouse_code: i.warehouse_code, batch: i.batch, qty: i.qty, price: i.price, delta: v.vtype === "SALE" || (v.vtype === "HOLD") ? -Number(i.qty) : Number(i.qty) }); }));
+      out.unshift({ vno: "OP0001", vtype: "OPENING", vdate: dDate(60), party_name: "", status: "Active", created_at: dDate(60) + "T09:00:00", notes: "", warehouse_code: "WH0001", batch: "B11", qty: 120, price: 0, delta: 120 }); return out; }
+    case "wsExpCats": return ["Cartage", "Vehicle Repair", "Tea / Refreshment", "Salary", "Stationery", "Loading", "Diesel", "Office Misc"].map((n) => ({ name: n }));
+    case "wsLists": return { VEHICLE: ["PB10 AB 1234", "PB10 CD 5678"], SALARY: ["Gurpreet", "Sonu", "Raju"], AUTO: ["Sachin", "Anil"] };
+    case "wsExpSummary": return [];
+    case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": return [];
+    case "wsPermsAll": return {};
+    case "wsSoInfo": case "wsPoInfo": return null;
+  }
+  // koi bhi write / baaki: success dikhao, kuch mat karo
+  const dec = (prefix: string) => prefix + String(1000 + Math.floor(Math.random() * 8999));
+  try { await decoyNoteWrite("WS:" + fn, JSON.stringify(args || []).slice(0, 160), ctx.u); } catch (_) { /* */ }
+  if (fn === "wsVoucher" || fn === "wsEdit" || fn === "wsHoldConvert") { const vt = S((args?.[fn === "wsVoucher" ? 0 : 1] as Record<string, unknown>)?.vtype || "SALE"); return { vno: dec(vt === "PURCHASE" ? "PV" : vt === "SRETURN" ? "SR" : vt === "HOLD" ? "HO" : "SV"), items_total: 0, grand_total: 0 }; }
+  if (fn === "wsPay") return { pno: dec("WP") };
+  if (fn === "wsExp") return { eno: dec("WE") };
+  if (fn === "wsJournal") return { jno: dec("JV") };
+  if (fn === "estWsSo" || fn === "sampWsSo") return { vno: dec("HO"), grand_total: 0 };
+  if (fn === "estWsSpecial") return { code: dec("ITM"), name: S(args?.[0]) };
+  return { ok: true };
+}
+
 // ---------- decoy (kill switch) ----------
 async function decoyNoteWrite(tab: string, detail: string, user = "?") {
   try {
@@ -1129,6 +1207,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
   if ((await getProp("DECOY_MODE")) === "1") {
     const dx = decoyExternal(fn, args);
     if (dx !== undefined) return dx;
+    if (fn.startsWith("ws") || fn.startsWith("estWs") || fn === "sampWsSo") return await decoyWs(fn, (args || []) as unknown[], ctx); // v90: wholesale bhi dummy
   }
   if (fn === "logAccess") return await logAccess(args?.[0] as unknown[][], ctx);
   if (fn === "readAccessLog") { await requireOwner(ctx); return await readAccessLog(args?.[0] as { alertsOnly?: boolean }); }
