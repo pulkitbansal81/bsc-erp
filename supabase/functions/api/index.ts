@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v34 — Supabase (ziva stock)";
+const SERVER_BUILD = "srv sb-v35 — Supabase (ziva who, party phones)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1396,6 +1396,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPpbSet": return await wsRpc("ws_ppb_set", { p_kind: S(args?.[0]), p_code: S(args?.[1]), p_ppb: Number(args?.[2]) || 0, p_by: ur.name }); // v84.1 inline pcs/box
       case "wsItemMerge": return await wsRpc("ws_item_merge", { p_src: S(args?.[0]), p_dst: S(args?.[1]), p_by: ur.name }); // v83
       case "wsItemReviewOk": return await wsRpc("ws_item_review_clear", { p_code: S(args?.[0]), p_by: ur.name });
+      case "wsPartyPhonesSet": { await requireOwner(ctx); return await wsRpc("ws_parties_phones_set", { p_rows: args?.[0] || [], p_by: ur.name }); } // v93
       case "wsPartyDelete": return await wsRpc("ws_party_delete", { p_code: S(args?.[0]), p_by: ur.name });
       case "wsSoTag": return await wsRpc("ws_set_so_tag", { p_vno: S(args?.[0]), p_tag: S(args?.[1]), p_by: ur.name }); // v56
       case "wsItemDelete": return await wsRpc("ws_item_delete", { p_code: S(args?.[0]), p_by: ur.name }); // v55
@@ -1477,6 +1478,23 @@ Deno.serve(async (req) => {
     else if (mode === "live") await decoySetFn(false, "Ziva");
     const on = (await getProp("DECOY_MODE")) === "1";
     return new Response(on ? "ON" : "OFF", { headers: { ...CORS, "Content-Type": "text/plain" } });
+  }
+  if (req.method === "GET" && url.searchParams.get("fn") === "zwho") { // v93: Ziva — ye number kaun hai? staff (Users) ya dealer (ws_parties, multiple phones) ya koi nahi
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    const p10 = S(url.searchParams.get("phone")).replace(/\D/g, "").slice(-10);
+    let who: unknown = null;
+    if (p10.length === 10) {
+      const rows = await usersRows();
+      for (let i = 1; i < rows.length; i++) { if (S(rows[i][7] || "Active") !== "Inactive" && S(rows[i][5]).replace(/\D/g, "").slice(-10) === p10) { who = { kind: "staff", name: S(rows[i][1]), username: S(rows[i][2]), role: S(rows[i][4]), branch: S(rows[i][9]) }; break; } }
+      if (!who) {
+        let pc = memGet("zparties") as Record<string, unknown>[] | undefined;
+        if (!pc) { pc = (await wsSel("ws_parties", "code", 5000)) as Record<string, unknown>[]; memSet("zparties", pc, 60000); }
+        const hit = pc.find((x) => S(x.status) !== "Inactive" && S(x.phone).split(/[^0-9]+/).some((t) => t.replace(/\D/g, "").slice(-10) === p10 && t.replace(/\D/g, "").length >= 10));
+        if (hit) who = { kind: "dealer", code: S(hit.code), name: S(hit.name), ptype: S(hit.ptype) };
+      }
+    }
+    return new Response(JSON.stringify({ ok: true, who }), { headers: { ...CORS, "Content-Type": "application/json" } });
   }
   if (req.method === "GET" && url.searchParams.get("fn") === "zstock") { // v92: Ziva bot stock query
     const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));

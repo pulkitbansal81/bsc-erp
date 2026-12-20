@@ -120,8 +120,8 @@ ${sec('items','📦 Item Master ('+wsItems().length+')',(wsRight("item.add")?'<b
 <span class="muted" id="ws-itn" style="font-size:.78rem"></span></div>
 <div class="tbl-wrap" style="max-height:70vh;overflow:auto;margin-top:.4rem"><table><thead style="position:sticky;top:0;z-index:2"><tr><th>Code</th><th>Item</th><th>Category</th><th>Unit</th><th class="r" title="Pcs per box">Pcs/Box</th><th class="r">SP1</th><th class="r">SP2</th>${isAdmin()?'<th class="r">Purchase ₹</th>':''}<th></th></tr></thead>
 <tbody id="ws-items-tb">${wsItemsRowsHtml()}</tbody></table></div>`)}
-${sec('parties','👥 Party Master ('+wsParties().length+')',wsRight("party.add")?'<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>':'',`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
-${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')" ${wsRight("party.edit")?"":'style="display:none"'}>✎</button>${wsRight("party.del")?`<button class="btn small danger ghost" title="Delete (sirf agar koi entry nahi)" onclick="wsDelParty('${p.code}')">✖</button>`:""}</td></tr>`).join("")}
+${sec('parties','👥 Party Master ('+wsParties().length+')',(isAdmin()?'<button class="btn small ghost" onclick="wsPhoneXlsDownload()">⬇ Phones Excel</button> <button class="btn small dark" onclick="wsPhoneXlsUpload()">⬆ Upload phones</button> ':'')+(wsRight("party.add")?'<button class="btn small" onclick="wsEditParty()">＋ Add Party</button>':''),`<div class="tbl-wrap"><table><tr><th>Code</th><th>Party</th><th>Type</th><th>Phone</th><th>Credit</th><th>Price list</th><th class="r">Balance</th><th></th></tr>
+${wsParties().map(p=>`<tr><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.ptype)}</td><td>${wsRight("party.edit")?`<input value="${esc(p.phone)}" placeholder="98150xxxxx, …" title="Phone(s) — comma se alag. Likh ke Tab/Enter = save" style="width:190px;padding:.2rem .35rem;font-size:.82rem" onchange="wsPhoneInline('${p.code}',this)">`:esc(p.phone)}</td><td>${p.credit==="Yes"?esc(p.credit_days+" din · "+money(p.credit_limit)):"No"}</td><td>${esc(p.price_list)}</td><td class="r"><b>${money(wsBal(p.code))}</b></td><td><button class="btn small ghost" onclick="wsEditParty('${p.code}')" ${wsRight("party.edit")?"":'style="display:none"'}>✎</button>${wsRight("party.del")?`<button class="btn small danger ghost" title="Delete (sirf agar koi entry nahi)" onclick="wsDelParty('${p.code}')">✖</button>`:""}</td></tr>`).join("")}
 </table></div>`)}`;
 }
 function wsEditCat(code){
@@ -221,6 +221,33 @@ window._wsItN=all.length;
 const canE=wsRight("item.edit"), canD=wsRight("item.del"), canM=wsRight("item.merge"), adm=isAdmin();
 return all.map(i=>`<tr><td>${esc(i.code)}</td><td><b>${esc(i.name)}</b></td><td>${esc(wsCatName(i.category_code))}</td><td>${esc(i.unit||"Box")}</td><td class="r">${canE?`<input type="number" step="any" value="${i.pcs_per_box==null?'':i.pcs_per_box}" placeholder="${(()=>{const c=wsCats().find(x=>x.code===i.category_code)||{}; return c.pcs_per_box?qn(c.pcs_per_box):'?';})()}" title="Is item ka Pcs/Box (khaali = category default). Likh ke Enter/Tab." style="width:62px;text-align:right;padding:.2rem .3rem;font-size:.85rem" onchange="wsPpbInline('${i.code}',this)">`:(()=>{const p=wsPpb(i.code); return p>0? qn(p) : '<span style="color:var(--bad)">—</span>';})()}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}</td><td class="r">${i.sp2==null?"—":money(i.sp2)}</td>${adm?`<td class="r">${i.purchase_price==null?"—":money(i.purchase_price)}</td>`:""}<td style="white-space:nowrap">${canE?`<button class="btn small ghost" onclick="wsEditItem('${i.code}')">✎</button>`:""}${canM?`<button class="btn small ghost" title="Is item ko doosre item mein merge karo" onclick="wsItemMergeForm('${i.code}')">⇄</button>`:""}${canD?`<button class="btn small danger ghost" title="Delete (sirf agar kahin use nahi hua)" onclick="wsDelItem('${i.code}')">✖</button>`:""}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Koi item nahi mila.</td></tr>`;
 }
+async function wsPhoneInline(code, el){ // v93: party master mein seedha phone(s)
+const v=String(el.value||"").replace(/[^0-9,+ ]/g,"").replace(/\s*,\s*/g,", ").trim(); el.value=v; el.style.background="#FFFBE6";
+try{ await gsRun("wsMasterSave",["party",{code, phone:v}]); const p=wsPartyByCode(code); if(p) p.phone=v; el.style.background="#E8F7EC"; setTimeout(()=>el.style.background="",800); }
+catch(e){ el.style.background="#FDE2E2"; toast(e.message); } }
+async function wsPhoneXlsDownload(){
+busy(true,"Excel…"); try{ await loadSheetJS(); }catch(e){ busy(false); return toast(e.message); }
+const rows=[["Code","Party","Type","Phones (comma se alag)"]].concat(wsParties().slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>[p.code,p.name,p.ptype,p.phone||""]));
+const wb=XLSX.utils.book_new(), ws=XLSX.utils.aoa_to_sheet(rows); ws["!cols"]=[{wch:10},{wch:40},{wch:12},{wch:40}]; XLSX.utils.book_append_sheet(wb,ws,"Phones");
+XLSX.writeFile(wb,"dealer-phones-"+todayStr()+".xlsx"); busy(false); toast("Excel download — Phones column bharo (ek se zyada = comma), Code mat badalna, wapas upload karo");
+}
+function wsPhoneXlsUpload(){
+openModal("⬆ Dealer phones Excel se", `<div class="muted" style="font-size:.8rem">"⬇ Phones Excel" wali file mein <b>Phones</b> column bharo (ek dealer ke kai number = comma se) aur upload karo. Khaali cell = us dealer ka phone <b>khaali</b> ho jaayega (purana hat jaayega) — isliye download wali file hi use karo.</div>
+<input type="file" id="wsph-file" accept=".xlsx,.xls,.csv" style="margin-top:.6rem" onchange="wsPhoneXlsParse(this)"><div id="wsph-prev" style="margin-top:.6rem"></div>`);
+}
+async function wsPhoneXlsParse(inp){
+const f=inp.files&&inp.files[0]; if(!f) return; busy(true,"Padh raha hoon…"); try{ await loadSheetJS(); }catch(e){ busy(false); return toast(e.message); }
+const rd=new FileReader(); rd.onload=e=>{ try{
+const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"}); const sh=wb.Sheets[wb.SheetNames[0]]; const aoa=XLSX.utils.sheet_to_json(sh,{header:1,defval:""});
+const hdr=(aoa[0]||[]).map(x=>String(x).toLowerCase()); const ci=hdr.findIndex(h=>/^code$/.test(h)), pi=hdr.findIndex(h=>/phone/.test(h));
+if(ci<0||pi<0){ busy(false); return toast("Code / Phones column nahi mila — ⬇ Phones Excel wali file use karo."); }
+const rows=[]; for(const r of aoa.slice(1)){ const code=String(r[ci]||"").trim(); if(!code||!wsPartyByCode(code)) continue; const ph=String(r[pi]==null?"":r[pi]).replace(/\.0$/,"").replace(/[^0-9,+ ]/g,"").replace(/\s*,\s*/g,", ").trim(); const old=String((wsPartyByCode(code)||{}).phone||""); if(ph!==old) rows.push({code, name:wsPartyByCode(code).name, phone:ph, old}); }
+window._wsphRows=rows;
+$("wsph-prev").innerHTML=`<div class="card" style="padding:.6rem .8rem"><b>${rows.length}</b> dealers ke phone badlenge.<div class="tbl-wrap" style="max-height:240px;overflow:auto;margin-top:.4rem"><table><tr><th>Party</th><th>Pehle</th><th>Ab</th></tr>${rows.slice(0,60).map(r=>`<tr><td>${esc(r.name)}</td><td class="muted">${esc(r.old)||"—"}</td><td><b>${esc(r.phone)||'<span style="color:var(--bad)">khaali</span>'}</b></td></tr>`).join("")}</table></div>
+<div style="margin-top:.6rem"><button class="btn" onclick="wsPhoneXlsSave()">✅ ${rows.length} dealers update karo</button></div></div>`; busy(false);
+}catch(err){ busy(false); toast("File padh nahi paya: "+err.message); } }; rd.readAsArrayBuffer(f);
+}
+async function wsPhoneXlsSave(){ const rows=window._wsphRows||[]; if(!rows.length) return toast("Kuch update nahi."); busy(true,"Phones update…"); try{ const r=await gsRun("wsPartyPhonesSet",[rows.map(x=>({code:x.code, phone:x.phone}))]); busy(false); closeModal(); toast(r.n+" dealers ke phone update ✓"); wsReload(); }catch(e){ busy(false); toast(e.message); } }
 async function wsPpbInline(code, el){ // v84.1: item master mein seedha pcs/box
 const v=el.value===""?0:num(el.value); el.style.background="#FFFBE6";
 try{ await gsRun("wsPpbSet",["item",code,v]); const it=wsItemByCode(code); if(it) it.pcs_per_box = v||null; el.style.background="#E8F7EC"; setTimeout(()=>el.style.background="",800); }
@@ -250,7 +277,7 @@ const c=code? wsPartyByCode(code):{};
 openModal(code?("Edit Party — "+code):"Nayi Party", `
 <div class="form-grid">
 <div class="full"><label>Party name <span class="req">*</span></label><input id="wsm-name" value="${esc(c.name||'')}"></div>
-<div><label>Phone <span class="req">*</span></label><input id="wsm-ph" value="${esc(c.phone||'')}"></div>
+<div class="full"><label>Phone(s) <span class="req">*</span> <span class="muted" style="font-weight:400">— ek se zyada ho to comma se: 98150xxxxx, 97800xxxxx (Ziva in sab numbers ko is dealer ke roop mein pehchanegi)</span></label><input id="wsm-ph" value="${esc(c.phone||'')}" placeholder="98150xxxxx, 97800xxxxx"></div>
 <div><label>Type</label><select id="wsm-ty"><option ${c.ptype!=="SUPPLIER"?'selected':''}>CUSTOMER</option><option ${c.ptype==="SUPPLIER"?'selected':''}>SUPPLIER</option></select></div>
 <div><label>Credit</label><select id="wsm-cr" onchange="$('wsm-crrow').style.display=this.value==='Yes'?'':'none'"><option ${c.credit!=="Yes"?'selected':''}>No</option><option ${c.credit==="Yes"?'selected':''}>Yes</option></select></div>
 <div><label>Price list</label><select id="wsm-pl"><option ${c.price_list!=="P2"?'selected':''}>P1</option><option ${c.price_list==="P2"?'selected':''}>P2</option></select></div>
@@ -1400,5 +1427,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v36 — round off, list print cols";
+window._WS_BUILD="WS v37 — dealer phones";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
