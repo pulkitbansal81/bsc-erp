@@ -1044,7 +1044,7 @@ ${wsExpMonthSection()}
 <div class="section-h"><h3>Recent (${list.length})</h3><div class="ln"></div></div>
 ${list.length? `<div class="tbl-wrap"><table><tr><th>No</th><th>Date</th><th>Category</th><th>Detail</th><th class="r">Amount</th><th>Source</th><th></th></tr>
 ${list.slice(0,60).map(e=>`<tr class="${e.status==='Cancelled'?'muted':''}"><td>${esc(e.eno)}<div class="muted" style="font-size:.68rem">👤 ${esc(e.created_by||"")}</div></td><td>${fmtDate(e.edate)}</td><td>${esc(e.category)}</td><td>${esc(e.detail)}${e.notes?'<div class="muted" style="font-size:.72rem">'+esc(e.notes)+'</div>':''}</td><td class="r"><b>${money(e.amount)}</b></td><td>${esc(e.source)}</td>
-<td>${e.status==='Active'?`<button class="btn small danger ghost" onclick="wsCancelExp('${e.eno}')">✖</button>`:'Cancelled'}</td></tr>`).join("")}</table></div>`:`<div class="card empty">Koi expense nahi.</div>`}`;
+<td>${e.status==='Active'?`${isAdmin()?`<button class="btn small ghost" onclick="wsExpEditForm('${e.eno}')">✎</button> `:""}<button class="btn small danger ghost" onclick="wsCancelExp('${e.eno}')">✖</button>`:'Cancelled'}</td></tr>`).join("")}</table></div>`:`<div class="card empty">Koi expense nahi.</div>`}`;
 }
 /* Month summary: Salary (kisko kitni) / Vehicle Repair (kis gadi par kitna) */
 window._wsExpSum=null;
@@ -1088,7 +1088,7 @@ try{ const r=await gsRun("wsExp",[{amount:num($("wse-amt").value), category:cat,
 catch(e){ busy(false); toast(e.message); }
 saveDone("wse");
 }
-async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,"…"); try{ await gsRun("wsExpCancel",[eno]); busy(false); wsReload(); }catch(e){ busy(false); toast(e.message); } }
+async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,"…"); try{ await gsRun("wsExpCancel",[eno]); busy(false); window._wsCB=null; window._wsCBR=null; wsReload(); }catch(e){ busy(false); toast(e.message); } }
 
 /* ============================ RIGHTS (v57, Admin) ============================ */
 const WS_TAB_LABELS={approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
@@ -1137,6 +1137,47 @@ const from=date.slice(0,8)+"01", ld=new Date(Number(date.slice(0,4)), Number(dat
 try{ const r=await gsRun("wsCashbookRange",[from,to2]); window._wsCBR=r; window._wsCBLoading=null; if(window._wsCBD===date){ window._wsCB=wsCashbookCalc(date); render(); } }
 catch(e){ window._wsCBLoading=null; window._wsCB={date,err:e.message}; render(); }
 }
+/* v87: Admin — cash book se payment/expense edit ya cancel */
+function wsCbEditBtns(r){ if(!isAdmin()) return ""; const ref=String(r.ref||""); if(/^WP/.test(ref)) return ` <button class="btn small ghost" title="Payment edit (Admin)" onclick="wsPayEditForm('${esc(ref)}')">✎</button><button class="btn small danger ghost" title="Cancel" onclick="wsCancelPay('${esc(ref)}')">✖</button>`; if(/^WE/.test(ref)) return ` <button class="btn small ghost" title="Expense edit (Admin)" onclick="wsExpEditForm('${esc(ref)}')">✎</button><button class="btn small danger ghost" title="Cancel" onclick="wsCancelExp('${esc(ref)}')">✖</button>`; return ""; }
+function wsCbAfterEdit(){ window._wsCB=null; window._wsCBR=null; window.WS=null; wsLoad(true).then(()=>render()); }
+async function wsPayEditForm(pno){
+let p=((WS&&WS.payments)||[]).find(x=>x.pno===pno); if(!p){ try{ p=await gsRun("wsRowGet",["ws_payments",pno]); }catch(e){} } if(!p) return toast("Payment nahi mili.");
+const SRC=["Cash","NEFT BSC","Cheque","GPay Others","Card Swipe"]; if(p.source && !SRC.includes(p.source)) SRC.push(p.source);
+openModal("✎ Payment edit — "+pno, `<div class="muted" style="font-size:.78rem">Admin edit · audit log mein jaata hai. Cheque/approval wali entry badalne par approval status wahi rehta hai.</div>
+<div class="form-grid" style="margin-top:.5rem">
+<div><label>Date</label><input type="date" id="wpe-date" value="${String(p.pdate).slice(0,10)}"></div>
+<div><label>Direction</label><select id="wpe-dir"><option value="IN" ${p.direction==="IN"?'selected':''}>IN — received</option><option value="OUT" ${p.direction==="OUT"?'selected':''}>OUT — paid</option><option value="REBATE" ${p.direction==="REBATE"?'selected':''}>Rebate</option></select></div>
+<div class="full"><label>Party</label><select id="wpe-party">${wsParties().map(x=>`<option value="${esc(x.code)}" ${x.code===p.party_code?'selected':''}>${esc(x.name)}</option>`).join("")}</select></div>
+<div><label>Amount ₹</label><input type="number" step="any" id="wpe-amt" value="${num(p.amount)}"></div>
+<div><label>Source</label><select id="wpe-src">${SRC.map(x=>`<option ${x===p.source?'selected':''}>${x}</option>`).join("")}</select></div>
+<div class="full"><label>Source detail (cheque no / UTR / app)</label><input id="wpe-sd" value="${esc(p.source_detail||"")}"></div>
+<div class="full"><label>Notes</label><input id="wpe-notes" value="${esc(p.notes||"")}"></div></div>
+<div style="margin-top:.8rem"><button class="btn" onclick="wsPayEditSave('${pno}')">Save</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+}
+async function wsPayEditSave(pno){
+const o={pdate:$("wpe-date").value, direction:$("wpe-dir").value, party_code:$("wpe-party").value, amount:num($("wpe-amt").value), source:$("wpe-src").value, source_detail:$("wpe-sd").value.trim(), notes:$("wpe-notes").value.trim()};
+if(!(o.amount>0)) return toast("Amount likho."); busy(true,"Saving…");
+try{ const r=await gsRun("wsPayEdit",[pno,o]); busy(false); closeModal(); toast(pno+" updated ✓"); wsCbAfterEdit(); }catch(e){ busy(false); toast(e.message); }
+}
+async function wsExpEditForm(eno){
+let e=((WS&&WS.expenses)||[]).find(x=>x.eno===eno); if(!e){ try{ e=await gsRun("wsRowGet",["ws_expenses",eno]); }catch(_){} } if(!e) return toast("Expense nahi mila.");
+const SRC=["Cash","NEFT BSC","GPay"]; if(e.source && !SRC.includes(e.source)) SRC.push(e.source);
+const cats=wsExpCatList().map(c=>c.name); if(e.category && !cats.includes(e.category)) cats.unshift(e.category);
+openModal("✎ Expense edit — "+eno, `<div class="muted" style="font-size:.78rem">Admin edit · audit log mein jaata hai.</div>
+<div class="form-grid" style="margin-top:.5rem">
+<div><label>Date</label><input type="date" id="wee-date" value="${String(e.edate).slice(0,10)}"></div>
+<div><label>Amount ₹</label><input type="number" step="any" id="wee-amt" value="${num(e.amount)}"></div>
+<div class="full"><label>Category / Head</label><input id="wee-cat" list="wee-cat-dl" value="${esc(e.category||"")}"><datalist id="wee-cat-dl">${cats.map(c=>`<option value="${esc(c)}">`).join("")}</datalist></div>
+<div class="full"><label>Detail</label><input id="wee-detail" value="${esc(e.detail||"")}"></div>
+<div><label>Source</label><select id="wee-src">${SRC.map(x=>`<option ${x===e.source?'selected':''}>${x}</option>`).join("")}</select></div>
+<div class="full"><label>Notes</label><input id="wee-notes" value="${esc(e.notes||"")}"></div></div>
+<div style="margin-top:.8rem"><button class="btn" onclick="wsExpEditSave('${eno}')">Save</button> <button class="btn ghost" onclick="closeModal()">✖</button></div>`);
+}
+async function wsExpEditSave(eno){
+const o={edate:$("wee-date").value, amount:num($("wee-amt").value), category:$("wee-cat").value.trim(), detail:$("wee-detail").value.trim(), source:$("wee-src").value, notes:$("wee-notes").value.trim()};
+if(!(o.amount>0)) return toast("Amount likho."); if(!o.category) return toast("Category likho."); busy(true,"Saving…");
+try{ await gsRun("wsExpEdit",[eno,o]); busy(false); closeModal(); toast(eno+" updated ✓"); wsCbAfterEdit(); }catch(e){ busy(false); toast(e.message); }
+}
 function wsCashbookCalc(date){ // month data se us din ka cash book
 const R=window._wsCBR; const E=R.entries||[];
 const ops=(R.openings||[]).filter(o=>o.date<=date).sort((a,b)=>a.date<b.date?1:-1); const o=ops[0];
@@ -1170,11 +1211,11 @@ ${C.open_from?"":'<div class="card" style="border-left:4px solid var(--warn);mar
 </div>
 <div class="section-h"><h3>Cash received</h3><div class="ln"></div></div>
 <div class="tbl-wrap"><table><tr><th>Time</th><th>From</th><th>Detail</th><th>By</th><th>Ref</th><th class="r">Amount</th></tr>
-${IN.map(r=>`<tr><td>${esc(r.t||"")}</td><td><b>${esc(r.who)}</b>${r.src==="retail_xfer"?' <span class="pill p-blue" style="font-size:.6rem">Branch</span>':''}</td><td class="muted">${esc(r.detail||"—")}</td><td>${esc(r.by)}</td><td class="muted">${esc(r.ref)}</td><td class="r"><b>${money(r.amount)}</b></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Koi cash receipt nahi.</td></tr>'}
+${IN.map(r=>`<tr><td>${esc(r.t||"")}</td><td><b>${esc(r.who)}</b>${r.src==="retail_xfer"?' <span class="pill p-blue" style="font-size:.6rem">Branch</span>':''}</td><td class="muted">${esc(r.detail||"—")}</td><td>${esc(r.by)}</td><td class="muted">${esc(r.ref)}${wsCbEditBtns(r)}</td><td class="r"><b>${money(r.amount)}</b></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Koi cash receipt nahi.</td></tr>'}
 </table></div>
 <div class="section-h"><h3>Cash paid / expenses</h3><div class="ln"></div></div>
 <div class="tbl-wrap"><table><tr><th>Time</th><th>Head / Party</th><th>Detail</th><th>By</th><th>Ref</th><th class="r">Amount</th></tr>
-${OUT.map(r=>`<tr><td>${esc(r.t||"")}</td><td><b>${esc(r.who)}</b>${r.src==="ws_pay"?' <span class="pill p-gray" style="font-size:.6rem">Payment</span>':''}</td><td class="muted">${esc(r.detail||"—")}</td><td>${esc(r.by)}</td><td class="muted">${esc(r.ref)}</td><td class="r"><b>${money(r.amount)}</b></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Koi cash expense nahi.</td></tr>'}
+${OUT.map(r=>`<tr><td>${esc(r.t||"")}</td><td><b>${esc(r.who)}</b>${r.src==="ws_pay"?' <span class="pill p-gray" style="font-size:.6rem">Payment</span>':''}</td><td class="muted">${esc(r.detail||"—")}</td><td>${esc(r.by)}</td><td class="muted">${esc(r.ref)}${wsCbEditBtns(r)}</td><td class="r"><b>${money(r.amount)}</b></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Koi cash expense nahi.</td></tr>'}
 </table></div>
 ${wsCashBankSection(C)}
 <div class="muted" style="font-size:.75rem;margin-top:.5rem">Branch se aaya cash = retail Expenses mein "Cash to Wsale Cashier" head (branch manager ke accept ke baad hi yahan judta hai). Bank / GPay / NEFT / Cheque entries neeche alag section mein — cash balance mein nahi gintee.</div>`;
@@ -1284,7 +1325,7 @@ const body=`<div class="rowline" style="margin-top:.6rem;font-size:1rem"><span>O
 <div class="muted" style="font-size:.74rem;margin:.3rem 0">✔ column: entry pe tick lagao to row green ho jaati hai (sabko dikhta hai — milaan/reconcile ke liye). Dobara click = hat jaata hai.</div>
 <div class="tbl-wrap"><table><tr><th style="width:34px">✔</th><th>Date</th><th>Voucher No</th><th>Type</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th><th></th></tr>
 ${rows.map(r=>{ const pa=r.check_status && r.check_status!=="Approved"; const d=num(r.delta); run+=d; const dr= d>0? d : (pa && (r.kind==="SALE"||r.kind==="PURCHASE")? 0 : 0); const cr= d<0? -d : 0; if(!pa){ tDr+=dr; tCr+=cr; }
-const mk=!!r.marked; return `<tr id="wsl-r-${esc(r.ref)}" class="${mk?'row-green':''}" style="${pa?'opacity:.7':''}"><td class="c" style="cursor:pointer" title="${mk?'Marked by '+esc(r.marked_by||'')+' — click to unmark':'Click = mark (green)'}" onclick="wsLedgerMark('${esc(code)}','${esc(r.ref)}',${mk?0:1})">${mk?'✅':'<span style="opacity:.35">☐</span>'}</td><td>${fmtDate(r.d)}</td><td>${refLink(r)}</td><td>${esc(kindLabel(r))}${r.source?' <span class="muted">· '+esc(r.source)+'</span>':''}${r.kind==="JOURNAL"&&r.notes?' <span class="muted">· '+esc(r.notes)+'</span>':''}${pa?' <span class="pill p-warn" style="font-size:.62rem">approval pending · '+money(r.amt)+'</span>':''}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}${/^JV/.test(String(r.ref||""))&&isAdmin()?`<button class="btn small danger ghost" title="Entry cancel" onclick="wsJournalCancel('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">Koi entry nahi.</td></tr>'}
+const mk=!!r.marked; return `<tr id="wsl-r-${esc(r.ref)}" class="${mk?'row-green':''}" style="${pa?'opacity:.7':''}"><td class="c" style="cursor:pointer" title="${mk?'Marked by '+esc(r.marked_by||'')+' — click to unmark':'Click = mark (green)'}" onclick="wsLedgerMark('${esc(code)}','${esc(r.ref)}',${mk?0:1})">${mk?'✅':'<span style="opacity:.35">☐</span>'}</td><td>${fmtDate(r.d)}</td><td>${refLink(r)}</td><td>${esc(kindLabel(r))}${r.source?' <span class="muted">· '+esc(r.source)+'</span>':''}${r.kind==="JOURNAL"&&r.notes?' <span class="muted">· '+esc(r.notes)+'</span>':''}${pa?' <span class="pill p-warn" style="font-size:.62rem">approval pending · '+money(r.amt)+'</span>':''}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`${isAdmin()?`<button class="btn small ghost" title="Payment edit (Admin)" onclick="wsPayEditForm('${esc(r.ref)}')">✎</button>`:""}<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}${/^JV/.test(String(r.ref||""))&&isAdmin()?`<button class="btn small danger ghost" title="Entry cancel" onclick="wsJournalCancel('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">Koi entry nahi.</td></tr>'}
 <tr style="border-top:2px solid var(--brand)"><td colspan="4" class="r"><b>TOTAL</b></td><td class="r"><b>${money(tDr)}</b></td><td class="r"><b>${money(tCr)}</b></td><td class="r"><b>${money(run)}</b></td><td></td></tr>
 <tr><td colspan="6" class="r"><b>CLOSING ${run>=0?"(lena)":"(dena)"}</b></td><td class="r"><b>${money(Math.abs(run))}</b></td><td></td></tr></table></div>`;
 const el=$("wsl-out"); if(el){ el.innerHTML=`<div class="card"><div class="section-h"><h3>📒 ${esc(p.name||code)} <span class="muted">${esc(code)}</span></h3><div class="ln"></div><button class="btn small ghost" onclick="$('wsl-out').innerHTML='';window.scrollTo(0,0)">✖ close</button></div>${body}</div>`; try{window.scrollTo(0,0);}catch(e){} } else openModal("Ledger — "+(p.name||code), body);
@@ -1295,7 +1336,7 @@ const el=$("wsl-out"); if(el){ el.innerHTML=`<div class="card"><div class="secti
 async function wsCancelPay(pno, code){ // v51: payment cancel ab ledger se (Recent list hata di)
 if(!confirm(pno+" cancel karna hai? Ledger se hat jayegi.")) return;
 busy(true,"Cancelling…");
-try{ await gsRun("wsPayCancel",[pno]); busy(false); toast(pno+" cancelled ✓"); window.WS=null; await wsLoad(true); if(code) wsShowLedger(code); }
+try{ await gsRun("wsPayCancel",[pno]); busy(false); toast(pno+" cancelled ✓"); window._wsCB=null; window._wsCBR=null; window.WS=null; await wsLoad(true); if(code) wsShowLedger(code); else render(); }
 catch(e){ busy(false); toast(e.message); }
 }
 function wsPrintVoucher(vno){
@@ -1358,5 +1399,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v33 — sale adj-only right";
+window._WS_BUILD="WS v34 — admin pay/exp edit";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;

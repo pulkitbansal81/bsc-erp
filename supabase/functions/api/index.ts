@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v30 — Supabase (sale adj-only right)";
+const SERVER_BUILD = "srv sb-v31 — Supabase (admin pay/exp edit)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -292,7 +292,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
+  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -918,6 +918,27 @@ async function wsExpSave(obj: Record<string, unknown>, by: string) {
   if (error) throw new Error(error.message);
   return { eno };
 }
+// v87: Admin edit of payment / expense row (whitelisted cols), ws_audit mein before→after
+async function wsRowEdit(table: string, keyCol: string, key: string, obj: Record<string, unknown>, cols: string[], by: string) {
+  const { data: old } = await SB.from(table).select("*").eq(keyCol, key).maybeSingle();
+  if (!old) throw new Error("Entry nahi mili: " + key);
+  if (S(old.status) !== "Active") throw new Error("Cancelled entry edit nahi hoti");
+  const upd: Record<string, unknown> = {};
+  for (const c of cols) { if (obj[c] !== undefined && obj[c] !== null) upd[c] = obj[c]; }
+  if (upd.amount !== undefined && !(Number(upd.amount) > 0)) throw new Error("Amount sahi nahi");
+  if (upd.party_code !== undefined) {
+    const { data: pt } = await SB.from("ws_parties").select("name").eq("code", S(upd.party_code)).maybeSingle();
+    if (!pt) throw new Error("Party nahi mili"); upd.party_name = pt.name;
+  }
+  if (upd.direction !== undefined && !["IN","OUT","REBATE"].includes(S(upd.direction))) throw new Error("Direction galat");
+  if (table === "ws_expenses" && upd.category !== undefined && !S(upd.category).trim()) throw new Error("Category khali");
+  if (!Object.keys(upd).length) throw new Error("Kuch badla nahi");
+  const { error } = await SB.from(table).update(upd).eq(keyCol, key);
+  if (error) throw new Error(error.message);
+  const diff = Object.keys(upd).filter((k) => S(old[k]) !== S(upd[k])).map((k) => k + ": " + S(old[k]) + " → " + S(upd[k])).join(" · ");
+  await SB.from("ws_audit").insert({ by_: by, kind: table === "ws_payments" ? "pay-edit" : "exp-edit", ref: key, note: diff.slice(0, 500) });
+  return { key, changed: diff };
+}
 async function wsRowCancel(table: string, keyCol: string, key: string, by: string) {
   const { error } = await SB.from(table).update({ status: "Cancelled" }).eq(keyCol, key).eq("status", "Active");
   if (error) throw new Error(error.message);
@@ -1170,6 +1191,9 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPay": return await wsPaySave((args?.[0] || {}) as Record<string, unknown>, ur.name);
       case "wsPayBatch": { const rows = ((args?.[0] || []) as Record<string, unknown>[]).map((x) => ({ ...x, created_by: ur.name })); return await wsRpc("ws_post_payments", { p_rows: rows }); }
       case "wsPayCancel": return await wsRowCancel("ws_payments", "pno", S(args?.[0]), ur.name);
+      case "wsRowGet": { await requireOwner(ctx); const t = S(args?.[0]); if (t !== "ws_payments" && t !== "ws_expenses") throw new Error("bad table"); const { data } = await SB.from(t).select("*").eq(t === "ws_payments" ? "pno" : "eno", S(args?.[1])).maybeSingle(); return data; }
+      case "wsPayEdit": { await requireOwner(ctx); return await wsRowEdit("ws_payments", "pno", S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ["pdate","party_code","amount","direction","source","source_detail","notes"], ur.name); } // v87 Admin
+      case "wsExpEdit": { await requireOwner(ctx); return await wsRowEdit("ws_expenses", "eno", S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ["edate","amount","category","detail","source","notes"], ur.name); }
       case "wsExp": return await wsExpSave((args?.[0] || {}) as Record<string, unknown>, ur.name);
       case "wsExpCancel": return await wsRowCancel("ws_expenses", "eno", S(args?.[0]), ur.name);
       case "wsCashbook": return await wsRpc("ws_cashbook", { p_date: S(args?.[0]) || new Date().toISOString().slice(0, 10) }); // v49
