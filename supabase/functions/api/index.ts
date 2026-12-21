@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v37.1 — Supabase (photo import)";
+const SERVER_BUILD = "srv sb-v37.2 — Supabase (ziva catalog)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -843,6 +843,18 @@ async function wsItemPhoto(code: string, dataUrl: string, by: string) {
   try { await accessLog(by, by, "", "item-photo", code + " " + Math.round(bin.length / 1024) + "KB", 1); } catch { /* ignore */ }
   return { url };
 }
+// v96.2: Ziva item catalog (replaces old "item list" sheet) — all active items + stock total + attrs + photo
+async function zivaItems() {
+  const [items, stock, cats] = await Promise.all([wsSel("ws_items", "code", 5000), wsRpc("ws_stock", {}) as Promise<Record<string, unknown>[]>, wsSel("ws_categories")]);
+  const cn: Record<string, string> = {}; (cats as Record<string, unknown>[]).forEach((c) => { cn[S(c.code)] = S(c.name); });
+  const tot: Record<string, number> = {}; (stock || []).forEach((st) => { tot[S(st.item_code)] = (tot[S(st.item_code)] || 0) + Number(st.qty || 0); });
+  const sz = (t: string) => { const m = t.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i); return m ? m[1] + "X" + m[2] : ""; };
+  return (items as Record<string, unknown>[]).filter((i) => S(i.status) !== "Inactive").map((i) => {
+    const cat = cn[S(i.category_code)] || ""; const name = S(i.name);
+    return { code: S(i.code), name: (sz(name) || !sz(cat) ? "" : sz(cat) + " ") + name, size: sz(name) || sz(cat), company: cat, qty: Math.round((tot[S(i.code)] || 0) * 100) / 100, units: S(i.unit || "Box"),
+      finish: S(i.finish), sqftBox: i.sqft_per_box == null ? null : Number(i.sqft_per_box), pcsBox: i.pcs_per_box == null ? "" : S(i.pcs_per_box), notes: S(i.notes), photo: S(i.photo_url) };
+  });
+}
 // v96: Ziva pics — name/tag search → items with photo
 async function zivaPics(q: string, limit = 6) {
   const [items, cats] = await Promise.all([wsSel("ws_items", "code", 5000), wsSel("ws_categories")]);
@@ -1626,6 +1638,13 @@ Deno.serve(async (req) => {
     if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
     if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
     try { const items = await zivaStock(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 8); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+    catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+  }
+  if (req.method === "GET" && url.searchParams.get("fn") === "zitems") { // v96.2: Ziva catalog
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try { let items = memGet("zitems") as unknown[] | undefined; if (!items) { items = await zivaItems(); memSet("zitems", items, 120000); } return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
     catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
   }
   if (req.method === "GET" && url.searchParams.get("fn") === "zpic") { // v96: Ziva pics (name/finish/category search → photo URLs)
