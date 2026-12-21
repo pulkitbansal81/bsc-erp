@@ -2087,6 +2087,9 @@ const w=window.open("","_blank");
 if(!w) return toast("Allow popups to download PDF.");
 if(!noWM) html=wmWrap(html); // v26 watermark (v35.2: quotation par nahi)
 w.document.write(html); w.document.close();
+const imgs=Array.from(w.document.images||[]).filter(i=>/^https?:/.test(i.src)); // v97: photos load hone do, phir print (max 6s)
+if(imgs.length){ let done=false; const go=()=>{ if(done) return; done=true; try{w.print()}catch(_){} };
+ Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{ i.onload=i.onerror=()=>r(1); }))).then(()=>setTimeout(go,200)); setTimeout(go,6000); return; }
 w.onload=()=>setTimeout(()=>w.print(),300);
 setTimeout(()=>{try{w.print()}catch(_){}} ,700);
 }

@@ -1874,6 +1874,8 @@ function ssWithPrice(){ return !!(window._ssPrice); }
 function ssLineTotal(x){ return (num(x.q)||1)*num(x.r); }
 function ssGrand(items){ return items.reduce((t,x)=>t+ssLineTotal(x),0); }
 /* v37: sheet ka price mode SheetComments ke saath nahi — items JSON mein har item ka r (rate) aur sheet-level flag SheetItems mein pehla element nahi; simple: items mein r, aur "withPrice" alag key sampSheetMeta */
+function sampSheetPic(s){ try{ const a=JSON.parse(s.SheetItems||"[]"); return Array.isArray(a) && a.some(x=>x && x.pic); }catch(e){ return false; } } // v97
+function ssPhotoOf(x){ const L=window._wsLite||[]; let it=x.code? L.find(i=>i.code===x.code) : null; if(!it) it=L.find(i=>itmNorm(i.name)===itmNorm(x.de)); return it&&it.photo? it.photo : ""; }
 function sampSheetPrice(s){ try{ const a=JSON.parse(s.SheetItems||"[]"); return Array.isArray(a) && a.some(x=>x && x.wp); }catch(e){ return false; } }
 async function openSampSheet(id){
 const s=sampRows().find(x=>x.SampID===id); if(!s) return;
@@ -1881,6 +1883,7 @@ busy(true,"Item master…"); try{ await wsLiteLoad(true); }catch(e){} busy(false
 const cos=ssCompanies();
 if(!cos.length) return toast('Koi sample kit set nahi — Wholesale → Masters → Item Master mein items par "Kit" tick karo (ya purani SampleSheet tab bharo).', 6000);
 window._ssItems = sampSheetItems(s).map(x=>({co:x.co,de:x.de,q:x.q,r:num(x.r),code:x.code||""}));
+window._ssPic = sampSheetPic(s); // v97
 window._ssPrice = sampSheetPrice(s);
 openModal("🧾 Sampling Sheet — "+s.SampID, `
 <div class="total-box" style="margin-top:0">
@@ -1893,7 +1896,10 @@ openModal("🧾 Sampling Sheet — "+s.SampID, `
 ${s.SamplesList?`<div class="muted" style="margin-top:.4rem;font-size:.8rem">📝 MA ki request: ${esc(s.SamplesList)}</div>`:""}
 <div style="display:flex;gap:.6rem;align-items:center;margin:.6rem 0;flex-wrap:wrap"><b style="font-size:.85rem">💰 Sheet with price?</b>
 <label style="display:flex;align-items:center;gap:.3rem;text-transform:none;font-weight:600;margin:0;cursor:pointer"><input type="radio" name="ss-wp" value="0" ${!window._ssPrice?'checked':''} onchange="window._ssPrice=false;renderSsItems()" style="width:auto"> Without price</label>
-<label style="display:flex;align-items:center;gap:.3rem;text-transform:none;font-weight:600;margin:0;cursor:pointer"><input type="radio" name="ss-wp" value="1" ${window._ssPrice?'checked':''} onchange="window._ssPrice=true;renderSsItems()" style="width:auto"> With price (rate/pc × qty = total)</label></div>
+<label style="display:flex;align-items:center;gap:.3rem;text-transform:none;font-weight:600;margin:0;cursor:pointer"><input type="radio" name="ss-wp" value="1" ${window._ssPrice?'checked':''} onchange="window._ssPrice=true;renderSsItems()" style="width:auto"> With price (rate/pc × qty = total)</label>
+<span style="width:1px;height:18px;background:var(--line)"></span><b style="font-size:.85rem">📷 Photos?</b>
+<label style="display:flex;align-items:center;gap:.3rem;text-transform:none;font-weight:600;margin:0;cursor:pointer"><input type="radio" name="ss-pic" value="0" ${!window._ssPic?'checked':''} onchange="window._ssPic=false" style="width:auto"> Without</label>
+<label style="display:flex;align-items:center;gap:.3rem;text-transform:none;font-weight:600;margin:0;cursor:pointer"><input type="radio" name="ss-pic" value="1" ${window._ssPic?'checked':''} onchange="window._ssPic=true" style="width:auto"> With photos (Item Master se)</label></div>
 <label>Select ${ssUsingKit()?"category":"company"} — kaunsi kit deni hai <span class="req">*</span> ${ssUsingKit()?'<span class="muted" style="font-weight:400">(Item Master ke Kit ✓ items · rate = Sample ₹/pc ya P1 ÷ pcs/box)</span>':'<span class="muted" style="font-weight:400">(purani SampleSheet tab)</span>'}</label>
 <div style="display:flex;gap:.5rem;align-items:center">
 <select id="ss-co">${cos.map(c=>`<option>${esc(c)}</option>`).join("")}</select>
@@ -2079,7 +2085,7 @@ if(!items.length) return toast("Kam se kam ek design add karo.");
 for(const x of items){ if(num(x.q)<=0) return toast('"'+x.de+'": qty 1 ya zyada likho.'); x.q=num(x.q); x.r=num(x.r); }
 const wp=ssWithPrice();
 if(wp){ const noRate=items.filter(x=>!(x.r>0)); if(noRate.length && !confirm(noRate.length+" item ka rate khaali/0 hai ("+noRate.slice(0,3).map(x=>x.de).join(", ")+(noRate.length>3?"…":"")+"). Phir bhi with-price save karein?")) return; }
-items.forEach((x,i)=>{ if(wp) x.wp=1; else delete x.wp; });
+const wpic=!!window._ssPic; items.forEach((x,i)=>{ if(wp) x.wp=1; else delete x.wp; if(wpic) x.pic=1; else delete x.pic; });
 busy(true,"Sampling sheet save ho rahi hai…");
 try{
 const ts=nowStr();
@@ -2120,18 +2126,19 @@ const blob=new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}); const u=
 const a=document.createElement("a"); a.href=u; a.download="Sampling_"+s.SampID+"_"+String(s.DealerName||"").replace(/[^\w]+/g,"_")+".xls"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),4000);
 toast("📊 Excel download ho gaya");
 }
-function printSampSheet(id){
+async function printSampSheet(id){
 alog("print_sampling", id);
 const s=sampRows().find(x=>x.SampID===id); if(!s) return;
 const items=sampSheetItems(s);
 if(!items.length) return toast("Is request ki sampling sheet abhi bani nahi hai.");
+const wpic=sampSheetPic(s); if(wpic){ busy(true,"Photos…"); try{ await wsLiteLoad(false); }catch(e){} busy(false); } // v97
 const byCo={};
 items.forEach(x=>{ (byCo[x.co]=byCo[x.co]||[]).push(x); });
 let sn=0;
-const wp=sampSheetPrice(s); const nc=wp?5:3; // v37: with-price → Rate/pc + Total columns
+const wp=sampSheetPrice(s); const nc=(wp?5:3)+(wpic?1:0); // v37: with-price → Rate/pc + Total columns; v97: +photo column
 const rowsHtml=Object.keys(byCo).map(co=>`
 <tr><td colspan="${nc}" style="background:#0B1D33;color:#fff;font-weight:bold">${esc(co)} — ${byCo[co].length} designs</td></tr>
-${byCo[co].map(x=>{ sn++; return `<tr><td class="r" style="width:34px">${sn}</td><td>${esc(x.de)}</td><td class="r" style="width:70px">${num(x.q)||1} pc</td>${wp?`<td class="r" style="width:80px">${num(x.r).toFixed(2)}</td><td class="r" style="width:90px">${money(ssLineTotal(x))}</td>`:""}</tr>`; }).join("")}`).join("");
+${byCo[co].map(x=>{ sn++; const ph=wpic?ssPhotoOf(x):""; return `<tr><td class="r" style="width:34px">${sn}</td>${wpic?`<td style="width:66px;padding:2px">${ph?`<img src="${esc(ph)}" style="width:60px;height:60px;object-fit:cover;border-radius:3px">`:'<span class="muted" style="font-size:9px">no photo</span>'}</td>`:""}<td>${esc(x.de)}</td><td class="r" style="width:70px">${num(x.q)||1} pc</td>${wp?`<td class="r" style="width:80px">${num(x.r).toFixed(2)}</td><td class="r" style="width:90px">${money(ssLineTotal(x))}</td>`:""}</tr>`; }).join("")}`).join("");
 const totPcs=items.reduce((t,x)=>t+(num(x.q)||1),0); const grand=ssGrand(items);
 printHTML(`<!DOCTYPE html><html><head><title>Sampling Sheet ${esc(s.SampID)}</title><style>
 @page{size:8.27in 11.69in;margin:12mm} body{font-family:Arial;font-size:11px;color:#111}
@@ -2150,9 +2157,9 @@ th,td{border:1px solid #999;padding:4px 6px;font-size:10px} th{background:#0B1D3
 <b>Approved by:</b> ${esc(s.ApprovedBy||"—")} &nbsp;·&nbsp; <b>Date of approval:</b> ${esc(String(s.ApprovedAt||"").slice(0,10)||"—")}<br>
 <b>Sheet created by:</b> ${esc(s.SheetCreatedBy||"")} &nbsp;·&nbsp; <b>Time commit:</b> ${sampDays(s)} days
 </div>
-<table><tr><th style="width:34px">#</th><th>Design</th><th class="r" style="width:70px">Qty</th>${wp?'<th class="r" style="width:80px">Rate/pc</th><th class="r" style="width:90px">Total</th>':''}</tr>
+<table><tr><th style="width:34px">#</th>${wpic?'<th style="width:66px">Photo</th>':''}<th>Design</th><th class="r" style="width:70px">Qty</th>${wp?'<th class="r" style="width:80px">Rate/pc</th><th class="r" style="width:90px">Total</th>':''}</tr>
 ${rowsHtml}
-<tr class="tot"><td colspan="2" class="r">TOTAL — ${items.length} designs</td><td class="r">${totPcs} pcs</td>${wp?`<td></td><td class="r">${money(grand)}</td>`:""}</tr>${wp&&num(s.Charges)?`<tr class="tot"><td colspan="${nc-1}" class="r">Less sampling discount ${esc(s.Charges)}%</td><td class="r">−${money(grand*num(s.Charges)/100)}</td></tr><tr class="tot"><td colspan="${nc-1}" class="r">NET PAYABLE</td><td class="r">${money(grand-grand*num(s.Charges)/100)}</td></tr>`:""}</table>
+<tr class="tot"><td colspan="${wpic?3:2}" class="r">TOTAL — ${items.length} designs</td><td class="r">${totPcs} pcs</td>${wp?`<td></td><td class="r">${money(grand)}</td>`:""}</tr>${wp&&num(s.Charges)?`<tr class="tot"><td colspan="${nc-1}" class="r">Less sampling discount ${esc(s.Charges)}%</td><td class="r">−${money(grand*num(s.Charges)/100)}</td></tr><tr class="tot"><td colspan="${nc-1}" class="r">NET PAYABLE</td><td class="r">${money(grand-grand*num(s.Charges)/100)}</td></tr>`:""}</table>
 ${String(s.SheetComments||"").trim()?`<div class="box" style="margin-top:10px"><b>Comments:</b> ${esc(s.SheetComments)}</div>`:""}
 <div class="sig"><div>CRM (Wholesale)</div><div>Dispatch Assistant</div><div>Dispatch Manager</div></div>
 </body></html>`);
@@ -4933,7 +4940,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v96 — item photos + finish/sqft in Item Master";
+window._BUILD = "BUILD v97 — sampling sheet with/without photos";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
