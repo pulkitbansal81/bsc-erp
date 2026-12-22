@@ -443,7 +443,7 @@ el.innerHTML = window._wsRows.map((r,i)=>{
 const stock = r.item_code? wsStockOf(r.item_code, r.warehouse_code||undefined) : null;
 const bl = r.item_code? wsBatches(r.item_code, r.warehouse_code) : [];
 const idisp=(()=>{const it=wsItemByCode(r.item_code); return it? it.name+" ["+it.code+"]" : (r._txt||"");})();
-return `<div class="item-row" style="grid-template-columns:minmax(170px,1.4fr) 100px 130px 90px 80px ${isP?'':'95px 95px'} 30px;margin-top:.35rem">
+return `<div class="item-row" style="grid-template-columns:minmax(170px,1.4fr) 100px 130px 90px 80px 95px 95px 30px;margin-top:.35rem">
 <div class="ws-ta"><input id="wsitem-in-${i}" autocomplete="off" placeholder="Item type karo…" value="${esc(r.item_code?(wsItemByCode(r.item_code)||{}).name||'':(r._txt||''))}" style="font-size:.95rem;padding:.5rem;width:100%;box-sizing:border-box" oninput="wsItemSuggest(${i},this)" onblur="setTimeout(()=>wsSugHide('wsitem-sug-${i}'),200)"><div class="ws-sug" id="wsitem-sug-${i}"></div></div>
 <select title="Warehouse" style="padding:.5rem .3rem" onchange="window._wsRows[${i}].warehouse_code=this.value;wsRenderRows()">${wsWhs().map(w=>`<option value="${w.code}" ${r.warehouse_code===w.code?'selected':''}>${esc(w.name)}</option>`).join("")}</select>
 ${isP? (()=>{ const ab=[...new Set(((WS&&WS.stock)||[]).filter(s=>s.item_code===r.item_code && s.batch).map(s=>s.batch))]; const bq=b=>{const x=bl.find(y=>y.batch===b); return x?" · "+q2(x.qty):"";}; // v67: purane batch dropdown + naya type karo
@@ -452,8 +452,8 @@ return `<div class="ws-ta"><input id="wsbatch-in-${i}" list="wsbatch-dl-${i}" pl
 <option value="">— batch —</option>${bl.map(b=>{const val=b.batch===""?"__none":b.batch; return `<option value="${esc(val)}" ${r.batch===val?'selected':''}>${esc(b.batch||"(no batch)")} · ${q2(b.qty)}</option>`;}).join("")}${bl.some(b=>b.batch==="")?"":`<option value="__none" ${r.batch==="__none"?'selected':''}>(no batch)${bl.length?"":" · stock nahi"}</option>`}${T==="SRETURN"?`<option value="__new" ${r.batch==="__new"?'selected':''}>+ naya batch</option>`:""}</select>`}
 <input type="number" placeholder="Qty" style="font-size:1rem;padding:.5rem;font-weight:700" value="${r.qty}" oninput="window._wsRows[${i}].qty=this.value;wsCalc()">
 <select title="Box / Pcs${wsPpb(r.item_code)>0?' · 1 box = '+qn(wsPpb(r.item_code))+' pcs':''}" style="font-size:.95rem;padding:.5rem .3rem" onchange="window._wsRows[${i}].unit=this.value;wsCalc()">${["Box","Pcs","Bags"].map(u=>`<option ${(r.unit||"Box")===u?'selected':''}>${u}</option>`).join("")}</select>
-${isP?'':`<input type="number" placeholder="Price" style="font-size:.95rem;padding:.5rem" value="${r.price}" oninput="window._wsRows[${i}].price=this.value;window._wsRows[${i}]._manual=true;wsCalc()">
-<div class="r" style="align-self:center;font-weight:700" id="wsv-amt${i}">${money(num(r.qty)*num(r.price))}</div>`}
+<input type="number" placeholder="${isP?'Rate (optional)':'Price'}" title="${isP?'Purchase rate per unit — optional':''}" style="font-size:.95rem;padding:.5rem${isP?';background:#FAFBFD':''}" value="${r.price||""}" oninput="window._wsRows[${i}].price=this.value;window._wsRows[${i}]._manual=true;wsCalc()">
+<div class="r" style="align-self:center;font-weight:700" id="wsv-amt${i}">${num(r.price)?money(num(r.qty)*num(r.price)):(isP?'<span class="muted" style="font-weight:400">—</span>':money(0))}</div>
 <button class="btn small ghost" onclick="window._wsRows.splice(${i},1);wsRenderRows()">✖</button>
 </div>${isP?"":`<input placeholder="Narration (optional) — is item ke baare mein, print mein item ke aage aayega" value="${esc(r.narration||"")}" oninput="window._wsRows[${i}].narration=this.value" style="font-size:.82rem;padding:.3rem .5rem;margin:.15rem 0 0 .2rem;width:calc(100% - 40px);box-sizing:border-box;border-style:dashed">`}${(!isP && r.item_code && r.batch && r.batch!=="__new")? (()=>{const rb=r.batch==="__none"?"":r.batch; const av=wsStockOf(r.item_code,r.warehouse_code,rb); return `<div class="muted" style="font-size:.72rem;margin-left:.2rem">${esc((wsItemByCode(r.item_code)||{}).name||"")} — is batch mein ${q2(av)} available${T!=="SRETURN"&&num(r.qty)>av?' <b style="color:var(--bad)">⚠ kam hai</b>':''}</div>`;})():""}`;
 }).join("");
@@ -523,7 +523,7 @@ const T=window._wsVT;
 const party=$("wsv-party").value;
 if(T!=="OPENING" && !party){ saveDone("wsv"); return toast((T==="PURCHASE"?"Supplier":"Dealer")+" chuno."); }
 const _rpOf=(code)=>{ const src=window._wsEditVno||window._wsHold; const ov=src&&((WS&&WS.vouchers)||[]).find(x=>x.vno===src); const oi=ov&&(ov.items||[]).find(i=>i.item_code===code); return oi? num(oi.retail_price):0; }; // v48: retail rate line-wise carry
-const items=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).map(r=>Object.assign({item_code:r.item_code, warehouse_code:r.warehouse_code, batch:r.batch==="__new"? (prompt("Naya batch number likho:")||"") : r.batch==="__none"? "" : r.batch, qty:num(r.qty), unit:r.unit||"Box", price:(T==="PURCHASE"||T==="OPENING")?0:num(r.price), retail_price:_rpOf(r.item_code), narration:String(r.narration||"").trim().replace(/^\d+(\.\d+)?\s*pcs?( · )?/i,"")}, wsPcsArgs(r)));
+const items=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).map(r=>Object.assign({item_code:r.item_code, warehouse_code:r.warehouse_code, batch:r.batch==="__new"? (prompt("Naya batch number likho:")||"") : r.batch==="__none"? "" : r.batch, qty:num(r.qty), unit:r.unit||"Box", price:num(r.price), /* v104: purchase/opening mein bhi optional rate */ retail_price:_rpOf(r.item_code), narration:String(r.narration||"").trim().replace(/^\d+(\.\d+)?\s*pcs?( · )?/i,"")}, wsPcsArgs(r)));
 for(const x of items){ if(x._err){ busy(false); saveDone("wsv"); return toast(x._err); } }
 if(!items.length){ saveDone("wsv"); return toast("Kam se kam ek item + qty bharo."); }
 if(T==="SALE"||T==="HOLD"){ const miss=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).find(x=>x.batch===""); if(miss){ saveDone("wsv"); return toast("Har item ka batch chuno — bina batch wale maal ke liye \"(no batch)\" option chuno."); }
@@ -1532,5 +1532,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v43 — GPay heads add + report";
+window._WS_BUILD="WS v44 — purchase rate optional";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
