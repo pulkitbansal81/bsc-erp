@@ -3865,8 +3865,12 @@ openModal("New godown", `
 ${isAdmin()? `<label>Branch <span class="req">*</span></label><select id="gd-br">${(DB.Branches||[]).map(b=>`<option>${esc(b.Name)}</option>`).join("")}</select>`
 : `<p class="muted" style="margin-top:.5rem">Branch: <b>${esc(USER.Branch||"—")}</b> (aapki branch par ban jayega)</p>`}
 <div style="margin-top:1rem"><button class="btn" onclick="saveGodown()">Save godown</button></div>
-${myGodowns().length?`<div class="section-h"><h3>Existing godowns</h3><div class="ln"></div></div>${myGodowns().map(x=>`<div class="rowline"><span>${esc(x.Name)}${x.Branch?` <span class="pill p-gray" style="font-size:.66rem">${esc(x.Branch)}</span>`:""}</span><b class="muted">${esc(x.GodownID)}</b></div>`).join("")}`:""}`);
+${myGodowns().length?`<div class="section-h"><h3>Existing godowns</h3><div class="ln"></div></div>${isAdmin()?'<div class="muted" style="font-size:.76rem;margin-bottom:.3rem">Branch = kis branch ke manager ko ye godown (aur iske items estimate suggestions mein) dikhe. Khaali = sab ko.</div>':''}${myGodowns().map(x=>`<div class="rowline"><span>${esc(x.Name)} <b class="muted" style="font-weight:400">${esc(x.GodownID)}</b></span>${isAdmin()?`<select style="width:auto;padding:.2rem .4rem;font-size:.8rem" onchange="setGodownBranch('${x.GodownID}',this.value,this)"><option value="" ${!x.Branch?'selected':''}>— sab branch —</option>${(DB.Branches||[]).map(b=>`<option ${String(x.Branch||"")===String(b.Name)?'selected':''}>${esc(b.Name)}</option>`).join("")}</select>`:(x.Branch?`<span class="pill p-gray" style="font-size:.66rem">${esc(x.Branch)}</span>`:"")}</div>`).join("")}`:""}`);
 }
+async function setGodownBranch(gid, br, el){ // v100.2: Admin — godown ki branch badlo (suggestions/stock visibility)
+const g=(DB.Godowns||[]).find(x=>x.GodownID===gid); if(!g) return; el.style.outline="2px solid #F1D9A0";
+try{ await updateFields("Godowns", g, {Branch:br}); g.Branch=br; el.style.outline="2px solid #7BC67E"; setTimeout(()=>el.style.outline="",800); toast(g.Name+" → "+(br||"sab branch")+" ✓"); }
+catch(e){ el.style.outline="2px solid var(--bad)"; toast("Failed: "+e.message); } }
 async function saveGodown(){
 const n=$("gd-name").value.trim(); if(!n) return toast("Godown name likho.");
 if((DB.Godowns||[]).some(x=>String(x.Name).toLowerCase()===n.toLowerCase())) return toast("Is naam ka godown already hai.");
@@ -4940,7 +4944,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v100.1 — retail stock sync on estimate edit/cancel";
+window._BUILD = "BUILD v100.2 — godown branch edit";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
