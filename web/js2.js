@@ -4940,7 +4940,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v100 — spl item dialog fix, admin estimate edit item suggestions";
+window._BUILD = "BUILD v100.1 — retail stock sync on estimate edit/cancel";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

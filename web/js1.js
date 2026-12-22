@@ -1907,6 +1907,7 @@ if(decision==="Approved" && e.Type!=="Return" && itemsOf(e.EstimateID).some(i=>i
 await updateFields("CancellationRequests", r, {Status:decision, ActionBy:USER.Name, ActionAt:nowStr()});
 if(decision==="Approved"){
 await updateFields("Estimates", e, {Status:"Cancelled", DispatchStatus:"CANCELLED"});
+try{ await estStockReconcile(e.EstimateID, "cancel"); }catch(se){ toast("Retail stock reversal fail: "+se.message); } // v100.1: ST items ka godown stock wapas
 await appendRow("DispatchHistory",{HistoryID:nextId("DispatchHistory","HistoryID","DH"),EstimateID:e.EstimateID,Status:"CANCELLED",Notes:"Cancellation approved by "+USER.Name+" — "+r.Reason,ChangedBy:USER.Name,Timestamp:nowStr()});
 } else {
 await updateFields("Estimates", e, {Status:"Active"});
@@ -1947,6 +1948,22 @@ await updateFields("Payments", p, {CashStatus:decision, AcceptedBy:USER.Name, Ac
 busy(false); toast(decision==="Approved"? "Rebate approved ✓ — credited to the ledger" : "Rebate rejected"); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
 }
+/* v100.1: retail stock (StockOut) ko estimate ke saath sync rakho —
+   edit: naam badla/hata → reversal (Adjust+), qty badli → row update; cancel: sab reverse. StockOut rows kabhi delete nahi hoti (audit). */
+async function estStockReconcile(estId, mode, newItems){
+const outs=(DB.StockOut||[]).filter(o=>o.RefID===estId && (o.RefType==="Estimate"||o.RefType==="Return")); if(!outs.length) return [];
+const notes=[];
+for(const o of outs){
+if(num(o.Qty)<=0) continue;
+const cur = mode==="cancel"? null : (newItems||[]).find(x=>String(x.ItemName).trim().toLowerCase()===String(o.ItemName).trim().toLowerCase() && num(x.Qty)>0);
+if(!cur){ // item hata/badla ya estimate cancel → stock wapas
+ const t = o.RefType==="Return" ? "Adjust-" : "Adjust+";
+ await appendRow("StockOut",{OutID:nextId("StockOut","OutID","SO",5),Date:todayStr(),SIID:o.SIID,ItemName:o.ItemName,GodownID:o.GodownID,Qty:num(o.Qty),RefType:t,RefID:(mode==="cancel"?"Cancel ":"Edit ")+estId+" — "+(mode==="cancel"?"estimate cancel":"item badla/hata")+" (reversal of "+o.OutID+")",By:USER.Name,Timestamp:nowStr()});
+ await updateFields("StockOut", o, {Qty:0}); // purani row 0 — dobara reverse na ho
+ notes.push(o.ItemName+" ("+num(o.Qty)+") stock wapas");
+} else if(num(cur.Qty)!==num(o.Qty)){ await updateFields("StockOut", o, {Qty:num(cur.Qty)}); notes.push(o.ItemName+": "+num(o.Qty)+" → "+num(cur.Qty)); }
+}
+return notes; }
 function aeItemType(inp){ const q=inp.value.trim(); const dl=$("ae-dl"); if(!dl) return; if(!window._wsLite){ wsLiteLoad().then(()=>aeItemType(inp)); return; } if(q.length<2){ dl.innerHTML=""; return; }
 const hits=itmSearch(q, window._wsLite||[], x=>x.name, x=>x.code, 10); dl.innerHTML=hits.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]">${esc(x.cat_name||x.cat||"")}</option>`).join(""); }
 function aeItemPick(inp){ const hid=inp.parentNode.querySelector('input[data-f="WsCode"]'); const v=inp.value.trim(); const m=v.match(/\[([A-Z0-9-]+)\]\s*$/i);
@@ -1996,10 +2013,11 @@ const soItems=itemsOf(id).map(i=>({item_code:String((byRow[i.RowID]||{}).WsCode|
 if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||e.Address||"",delivery_phone:e.DeliveryPhone||e.Phone||"",delivery_type:(/pick|self/i.test(e.DeliveryType||"")?"Self Pickup":/hold/i.test(e.DeliveryType||"")?"Hold":"Delivery")}, soItems]);
 }
 for(const [it,ch] of itChanges) await updateFields("EstimateItems", it, ch);
+let stkNotes=[]; try{ stkNotes=await estStockReconcile(id, "edit", Object.keys(byRow).map(rid=>({ItemName:byRow[rid].ItemName, Qty:num(byRow[rid].Qty)}))); }catch(se){ toast("Retail stock sync fail: "+se.message); } // v100.1
 await updateFields("Estimates", e, {Cartage:cart, Unloading:unl, Discount:disc, ItemsTotal:itemsTotal, GrandTotal:grand,
 SendLabor:$("ae-labor").value, PaymentTerms:$("ae-terms").value, TermsDetail:$("ae-termsd").value,
 LastEditedBy:USER.Name, LastEditedAt:nowStr()});
-busy(false); closeModal(); toast("Estimate updated ✓"); render();
+busy(false); closeModal(); toast("Estimate updated ✓"+(stkNotes.length?" · Retail stock: "+stkNotes.join(", ")+(stkNotes.some(n=>/wapas/.test(n))?" — naye item ka stock kaatna ho to Stock Management → Manual adjustment":""):""), stkNotes.length?7000:undefined); render();
 }catch(err){ busy(false); toast("Failed: "+err.message); }
 }
 function printEstimate(id, withPrice){
