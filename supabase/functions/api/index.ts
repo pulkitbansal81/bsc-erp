@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v40 — Supabase (gpay report)";
+const SERVER_BUILD = "srv sb-v41 — Supabase (analytics)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -346,14 +346,14 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
   throw new Error(what + " ke liye access nahi");
 }
 // ---- v57: wholesale rights (per-user row, warna role defaults) ----
-const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights","ims"]; // v102: ims
+const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights","ims","analytics"]; // v102: ims · v105: analytics
 const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit","party.del","stock.split","item.merge","sale.adjonly"]; // v58.1: granular · v78: stock.split · v83: item.merge · v86: sale.adjonly (sale sirf Stock Adj A/c ko)
 const WS_ADJ_RE = /stock\s*adj/i; // v86: adjustment account party
 function wsHasRight(rights: string[], key: string): boolean { const [k] = key.split("."); return rights.includes(key) || rights.includes(k); } // purana "item" = sab
 function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   const r = S(role);
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
-  if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS.slice() };
+  if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals" && t !== "analytics"), rights: WS_ALL_RIGHTS.slice() };
   if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
   if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters","sale","ims"], rights: ["item.add","item.edit","cat.add","party.add","stock.split","item.merge","sale.adjonly"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
@@ -373,6 +373,7 @@ const WS_FN_TAB: Record<string, string> = {
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
   wsGpayReport: "payments", wsCashbook: "cashbook", wsCashbookRange: "cashbook", wsCashOpening: "cashbook",
   wsPartyLedger: "ledger",
+  wsAnalytics: "analytics", // v105 (Admin)
   wsIms: "ims", wsImsSet: "ims", wsImsAdc: "ims", wsImsSnapshot: "ims", // v102
   wsPoCreate: "po", wsPoIssue: "po", wsPoFollowup: "po", wsPoReady: "po", wsPoCancel: "po", wsPoEditItems: "po", wsPoWeight: "po",
   wsTripCreate: "trips", wsTripPrice: "trips", wsTripBook: "trips", wsTripSlips: "trips", wsTripPrint: "trips", wsTripQc: "trips", wsTripProblem: "trips", wsTripClose: "trips", wsTripCancel: "trips", wsTripOtherItems: "trips",
@@ -1264,6 +1265,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": case "wsPhotoPending": return [];
     case "wsPicSend": return { sent: 0, skipped: 0 };
     case "wsGpayReport": return [];
+    case "wsAnalytics": return { dealers: [], lines: [], months: [], dow: [], by_user: [], dormant: [], receipts_in: 0, payments_out: 0, outstanding: 0 };
     case "wsIms": return []; case "wsImsSet": case "wsImsAdc": case "wsImsSnapshot": return { n: 0 };
     case "wsPermsAll": return {};
     case "wsSoInfo": case "wsPoInfo": return null;
@@ -1577,6 +1579,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPricesSet": return await wsRpc("ws_items_prices_set", { p_rows: args?.[0] || [], p_by: ur.name });
       // v52: Purchase Orders (FMS step 0–3)
       case "wsPoList": return await wsRpc("ws_po_list", { p_limit: 300 });
+      case "wsAnalytics": { if (!isAdminRole(ur.role)) throw new Error("Sirf Admin"); return await wsRpc("ws_analytics", { p_from: S(args?.[0]), p_to: S(args?.[1]) }); }
       case "wsIms": return await wsRpc("ws_ims_data", {}); // v102 IMS
       case "wsImsSet": { if (!isAdminRole(ur.role)) throw new Error("Sirf Admin"); return await wsRpc("ws_ims_set", { p_rows: args?.[0] || [], p_by: ur.name }); }
       case "wsImsAdc": { if (!isAdminRole(ur.role)) throw new Error("Sirf Admin"); return await wsRpc("ws_ims_adc_auto", { p_days: Number(args?.[0]) || 90, p_apply: !!args?.[1], p_by: ur.name }); }
