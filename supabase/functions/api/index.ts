@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v39 — Supabase (IMS)";
+const SERVER_BUILD = "srv sb-v39.1 — Supabase (IMS admin-only default)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -355,7 +355,7 @@ function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
   if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS.slice() };
   if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
-  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters","sale","ims"], rights: ["item.add","item.edit","cat.add","party.add","stock.split","item.merge","sale.adjonly"] };
+  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters","sale"], // ims: abhi sirf Admin (Rights se de sakte ho) rights: ["item.add","item.edit","cat.add","party.add","stock.split","item.merge","sale.adjonly"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
   return { tabs: [], rights: [] };
 }
