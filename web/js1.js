@@ -1955,11 +1955,12 @@ const outs=(DB.StockOut||[]).filter(o=>o.RefID===estId && (o.RefType==="Estimate
 const notes=[];
 for(const o of outs){
 if(num(o.Qty)<=0) continue;
+if((DB.StockOut||[]).some(r=>String(r.RefID||"").includes("(reversal of "+o.OutID+")"))) continue; // v100.3: pehle hi reverse ho chuki
 const cur = mode==="cancel"? null : (newItems||[]).find(x=>String(x.ItemName).trim().toLowerCase()===String(o.ItemName).trim().toLowerCase() && num(x.Qty)>0);
 if(!cur){ // item hata/badla ya estimate cancel → stock wapas
  const t = o.RefType==="Return" ? "Adjust-" : "Adjust+";
  await appendRow("StockOut",{OutID:nextId("StockOut","OutID","SO",5),Date:todayStr(),SIID:o.SIID,ItemName:o.ItemName,GodownID:o.GodownID,Qty:num(o.Qty),RefType:t,RefID:(mode==="cancel"?"Cancel ":"Edit ")+estId+" — "+(mode==="cancel"?"estimate cancel":"item badla/hata")+" (reversal of "+o.OutID+")",By:USER.Name,Timestamp:nowStr()});
- await updateFields("StockOut", o, {Qty:0}); // purani row 0 — dobara reverse na ho
+ // v100.3: purani row waise hi rehti hai (−qty) — reversal row (+qty) se net 0; double na ho isliye upar check
  notes.push(o.ItemName+" ("+num(o.Qty)+") stock wapas");
 } else if(num(cur.Qty)!==num(o.Qty)){ await updateFields("StockOut", o, {Qty:num(cur.Qty)}); notes.push(o.ItemName+": "+num(o.Qty)+" → "+num(cur.Qty)); }
 }
