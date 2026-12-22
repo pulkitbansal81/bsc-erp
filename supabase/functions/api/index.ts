@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v39 — Supabase (IMS)";
+const SERVER_BUILD = "srv sb-v40 — Supabase (gpay report)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -371,7 +371,7 @@ const WS_FN_TAB: Record<string, string> = {
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
-  wsCashbook: "cashbook", wsCashbookRange: "cashbook", wsCashOpening: "cashbook",
+  wsGpayReport: "payments", wsCashbook: "cashbook", wsCashbookRange: "cashbook", wsCashOpening: "cashbook",
   wsPartyLedger: "ledger",
   wsIms: "ims", wsImsSet: "ims", wsImsAdc: "ims", wsImsSnapshot: "ims", // v102
   wsPoCreate: "po", wsPoIssue: "po", wsPoFollowup: "po", wsPoReady: "po", wsPoCancel: "po", wsPoEditItems: "po", wsPoWeight: "po",
@@ -1263,6 +1263,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsExpSummary": return [];
     case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": case "wsPhotoPending": return [];
     case "wsPicSend": return { sent: 0, skipped: 0 };
+    case "wsGpayReport": return [];
     case "wsIms": return []; case "wsImsSet": case "wsImsAdc": case "wsImsSnapshot": return { n: 0 };
     case "wsPermsAll": return {};
     case "wsSoInfo": case "wsPoInfo": return null;
@@ -1547,6 +1548,9 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsExpEdit": { await requireOwner(ctx); return await wsRowEdit("ws_expenses", "eno", S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ["edate","amount","category","detail","source","notes"], ur.name); }
       case "wsExp": return await wsExpSave((args?.[0] || {}) as Record<string, unknown>, ur.name);
       case "wsExpCancel": return await wsRowCancel("ws_expenses", "eno", S(args?.[0]), ur.name);
+      case "wsGpayReport": { // v103: GPay Others payments, head-wise (client groups)
+        const { data, error } = await SB.from("ws_payments").select("pno,pdate,party_name,amount,direction,source_detail,notes,created_by").eq("source", "GPay Others").eq("status", "Active").order("pdate", { ascending: false }).limit(5000);
+        if (error) throw new Error(error.message); return data || []; }
       case "wsCashbook": return await wsRpc("ws_cashbook", { p_date: S(args?.[0]) || new Date().toISOString().slice(0, 10) }); // v49
       case "wsCashbookRange": return await wsRpc("ws_cashbook_range", { p_from: S(args?.[0]), p_to: S(args?.[1]) });
       case "wsCashOpening": { await requireOwner(ctx); return await wsRpc("ws_cash_set_opening", { p_date: S(args?.[0]), p_amount: Number(args?.[1] || 0), p_by: ur.name }); }

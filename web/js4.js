@@ -1021,6 +1021,17 @@ wsRenderRows();
 }
 /* ============================ PAYMENTS / EXPENSE ============================ */
 function wsGpayHeads(){ try{ return (DB.GpayHeads||[]).filter(h=>h&&h.Name).map(h=>h.Name); }catch(e){ return []; } }
+/* v103: naya GPay head (retail ke GpayHeads tab mein hi — dono jagah ek list) + head-wise report */
+async function wsGpayHeadNew(sel){ const n=(prompt("Naya GPay head (jiske GPay par paisa aata hai — naam/number):")||"").trim(); if(!n){ sel.value=""; return; }
+if(wsGpayHeads().some(h=>h.toLowerCase()===n.toLowerCase())){ sel.value=wsGpayHeads().find(h=>h.toLowerCase()===n.toLowerCase()); return toast("Ye head pehle se hai."); }
+busy(true,"…"); try{ await appendRow("GpayHeads",{Name:n,CreatedBy:USER.Name,CreatedAt:nowStr()}); busy(false); toast("Head added ✓"); sel.innerHTML='<option value="">— select —</option>'+wsGpayHeads().map(h=>`<option>${esc(h)}</option>`).join("")+'<option value="__new">＋ Add new head…</option>'; sel.value=n; }catch(e){ busy(false); toast(e.message); sel.value=""; } }
+async function wsGpayReport(head){ busy(true,"GPay report…"); let rows=[]; try{ rows=await gsRun("wsGpayReport",[]); }catch(e){ busy(false); return toast(e.message); } busy(false);
+const byH={}; rows.forEach(r=>{ const k=r.source_detail||"(head nahi)"; const o=byH[k]=byH[k]||{n:0,amt:0,last:"",rows:[]}; o.n++; o.amt+=num(r.amount)*(r.direction==="OUT"?-1:1); if(r.pdate>o.last) o.last=r.pdate; o.rows.push(r); });
+const heads=Object.keys(byH).sort((a,b)=>byH[b].amt-byH[a].amt);
+if(head){ const o=byH[head]||{rows:[],amt:0,n:0}; return openModal("📱 "+head+" — GPay", `<div class="muted">${o.n} entries · net <b>${money(o.amt)}</b> · <a href="#" onclick="event.preventDefault();wsGpayReport()">← sab heads</a></div>
+<div class="tbl-wrap" style="max-height:65vh;overflow:auto;margin-top:.4rem"><table><tr><th>Date</th><th>Party</th><th class="r">Amount</th><th>Type</th><th>By</th><th>Notes</th></tr>${o.rows.sort((a,b)=>b.pdate.localeCompare(a.pdate)).map(r=>`<tr><td>${esc(dmy(r.pdate))}</td><td><b>${esc(r.party_name)}</b></td><td class="r" style="${r.direction==="OUT"?"color:var(--bad)":""}">${money(r.amount)}</td><td>${r.direction==="IN"?"Receipt":r.direction==="OUT"?"Payment":esc(r.direction)}</td><td class="muted">${esc(r.created_by)}</td><td class="muted" style="font-size:.78rem">${esc(r.notes||"")}</td></tr>`).join("")}</table></div>`); }
+openModal("📊 GPay heads — kis par kitna aaya", `<div class="muted" style="font-size:.8rem">Wholesale payments (source GPay Others), sab dates. Head par click → kis kis party ne is GPay par bheja.</div>
+<div class="tbl-wrap" style="max-height:65vh;overflow:auto;margin-top:.4rem"><table><tr><th>GPay head</th><th class="r">Entries</th><th class="r">Net ₹</th><th>Last</th></tr>${heads.map(h=>`<tr class="click" onclick="wsGpayReport('${esc(h).replace(/'/g,"\\'")}')"><td><b>${esc(h)}</b></td><td class="r">${byH[h].n}</td><td class="r"><b>${money(byH[h].amt)}</b></td><td class="muted">${esc(dmy(byH[h].last))}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">Koi GPay entry nahi.</td></tr>'}</table></div>`); }
 window._wsPayStage = window._wsPayStage || [];
 function wsPayDateBounds(){ // cash: aaj/kal only
 const src=($("wsp-src")||{}).value||"";
@@ -1038,7 +1049,7 @@ if(dir==="REBATE"){ box.innerHTML=`<div class="full"><label>Rebate reason <span 
 let h="";
 if(src==="Cheque") h=`<div><label>Cheque no. <span class="req">*</span></label><input id="wsp-chqno"></div>
 <div><label>Cheque date <span class="req">*</span></label><input type="date" id="wsp-chqdt" value="${todayStr()}"></div>`;
-else if(src==="GPay Others"){ const heads=wsGpayHeads(); h=`<div><label>GPay head <span class="req">*</span></label><select id="wsp-ghead">${'<option value="">— select —</option>'+heads.map(n=>`<option>${esc(n)}</option>`).join("")}</select>${heads.length?'':'<div class="muted" style="color:var(--bad)">GPay heads khaali — Retail mein add karo</div>'}</div>`; }
+else if(src==="GPay Others"){ const heads=wsGpayHeads(); h=`<div><label>GPay head <span class="req">*</span> <a href="#" style="font-weight:400;font-size:.75rem" onclick="event.preventDefault();wsGpayReport()">📊 kisne kitna?</a></label><select id="wsp-ghead" onchange="if(this.value==='__new'){wsGpayHeadNew(this);}">${'<option value="">— select —</option>'+heads.map(n=>`<option>${esc(n)}</option>`).join("")}<option value="__new">＋ Add new head…</option></select></div>`; }
 h+=`<div class="full"><label>Notes</label><input id="wsp-notes"></div>`;
 box.innerHTML=h;
 }
@@ -1046,7 +1057,7 @@ function wsPayments(){
 setTimeout(()=>{ wsPaySrcFields(); },0);
 const stage=window._wsPayStage;
 const list=((WS&&WS.payments)||[]);
-return `<div class="card"><div class="section-h"><h3>＋ Payment Entry</h3><div class="ln"></div></div>
+return `<div class="card"><div class="section-h"><h3>＋ Payment Entry</h3><div class="ln"></div><button class="btn small ghost" onclick="wsGpayReport()">📊 GPay heads</button></div>
 <div class="muted">Ek-ek karke dealer add karo (salesman 5 dealer se laya to 5 add karo), phir neeche "Submit all".</div>
 <div class="form-grid">
 <div class="full"><label>Party <span class="req">*</span> <button type="button" class="btn small ghost" style="margin-left:.4rem" title="Owner (malik) ne cashier ko cash diya (IN) ya liya (OUT)" onclick="wsPayPartyChoose('OWNER')">👤 Owner</button></label>
@@ -1521,5 +1532,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v42 — IMS";
+window._WS_BUILD="WS v43 — GPay heads add + report";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
