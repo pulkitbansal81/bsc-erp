@@ -106,6 +106,10 @@ window._saveLocks={};
 function saveOnce(key){ const now=Date.now(); if(window._saveLocks[key] && now-window._saveLocks[key]<8000) return false; window._saveLocks[key]=now; return true; }
 function saveDone(key){ delete window._saveLocks[key]; }
 function openModal(title, html){ $("modal-title").textContent=title; $("modal-body").innerHTML=html; $("modal-scrim").classList.add("on"); }
+/* v100: second-layer dialog — main modal (e.g. estimate form) ke upar, use band kiye bina */
+function openSub(title, html){ let sc=$("sub-scrim"); if(!sc){ sc=document.createElement("div"); sc.id="sub-scrim"; sc.style.cssText="position:fixed;inset:0;background:rgba(11,29,51,.5);z-index:200;display:none;align-items:center;justify-content:center;padding:1rem"; sc.innerHTML='<div id="sub-box" style="background:#fff;border-radius:12px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:1rem;box-shadow:0 10px 40px rgba(0,0,0,.3)"><div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem"><h3 id="sub-title" style="margin:0;flex:1"></h3><button class="btn small ghost" onclick="closeSub()">✖</button></div><div id="sub-body"></div></div>'; sc.onclick=(ev)=>{ if(ev.target===sc) closeSub(); }; document.body.appendChild(sc); }
+$("sub-title").textContent=title; $("sub-body").innerHTML=html; sc.style.display="flex"; }
+function closeSub(){ const sc=$("sub-scrim"); if(sc) sc.style.display="none"; }
 function closeModal(){ if(window._pwForce){ toast("Pehle naya password set karo."); return; } $("modal-scrim").classList.remove("on"); try{ $("modal").style.maxWidth=""; }catch(e){} }
 function toggleSidebar(on){ $("sidebar").classList.toggle("open", on); $("scrim").classList.toggle("on", on); }
 
@@ -1614,11 +1618,11 @@ if(!force){
 const sim = itmSearch(name, window._wsLite||[], x=>x.name, x=>x.code, 6);
 const simLoose = sim.length? sim : (window._wsLite||[]).filter(x=>{ const a=itmNorm(x.name).split(" "), b=itmNorm(name).split(" "); return b.filter(w=>w.length>=3 && a.some(y=>y.startsWith(w.slice(0,3)))).length>=Math.min(2,b.length); }).slice(0,6);
 window._splSim=simLoose;
-openModal("⚠ Spl item banane se pehle", `<p style="margin:.2rem 0"><b>"${esc(name)}"</b> list mein nahi mila.</p>
+openSub("⚠ Spl item banane se pehle", `<p style="margin:.2rem 0"><b>"${esc(name)}"</b> list mein nahi mila.</p>
 ${simLoose.length? `<p class="muted" style="font-size:.8rem">Ye milte-julte items pehle se hain — inme se hai to click karo (duplicate mat banao):</p>
 <div class="tbl-wrap"><table>${simLoose.map((x,j)=>`<tr class="click" onclick="pickSimItem(${i},${j})"><td><b>${esc(x.name)}</b></td><td class="muted">${esc(x.cat||"")}${x.special?" · SPL":""}</td><td class="muted">${esc(x.code)}</td></tr>`).join("")}</table></div>` : `<p class="muted">Koi milta-julta item nahi mila.</p>`}
 <p class="muted" style="font-size:.78rem;margin-top:.6rem">Naya Spl item Admin/Purchase ke paas <b>review</b> mein jaayega — spelling galat hui to wo merge kar denge.</p>
-<div style="margin-top:.6rem"><button class="btn ghost" onclick="closeModal()">✖ Wapas</button> <button class="btn" style="background:var(--warn)" onclick="closeModal();addNewItemInline(${i},true)">Nahi, ye sach mein naya item hai →</button></div>`);
+<div style="margin-top:.6rem"><button class="btn ghost" onclick="closeSub()">✖ Wapas</button> <button class="btn" style="background:var(--warn)" onclick="closeSub();addNewItemInline(${i},true)">Nahi, ye sach mein naya item hai →</button></div>`);
 return; }
 busy(true,"Spl item add ho raha hai…");
 try{
@@ -1630,7 +1634,7 @@ toast(r.existing? "Item pehle se tha — select ho gaya ✓" : "Spl item added �
 busy(false);
 renderItemRows();
 }
-function pickSimItem(i,j){ const x=(window._splSim||[])[j]; if(!x) return; closeModal(); EST_ITEMS[i].ItemName=x.name; EST_ITEMS[i].WsCode=x.code; EST_ITEMS[i].Stk=false; EST_ITEMS[i].StkG=""; if(x.unit) EST_ITEMS[i].Unit=x.unit; renderItemRows(); toast("Item select ho gaya ✓"); }
+function pickSimItem(i,j){ const x=(window._splSim||[])[j]; if(!x) return; closeSub(); EST_ITEMS[i].ItemName=x.name; EST_ITEMS[i].WsCode=x.code; EST_ITEMS[i].Stk=false; EST_ITEMS[i].StkG=""; if(x.unit) EST_ITEMS[i].Unit=x.unit; renderItemRows(); toast("Item select ho gaya ✓"); }
 function addItemRow(){ EST_ITEMS.push({ItemName:"",Qty:"",Price:"",Src:"",Unit:"Box",WsCode:""}); renderItemRows(); }
 function calcEst(){
 const it = EST_ITEMS.reduce((s,x)=>s+num(x.Qty)*num(x.Price),0);
@@ -1943,7 +1947,13 @@ await updateFields("Payments", p, {CashStatus:decision, AcceptedBy:USER.Name, Ac
 busy(false); toast(decision==="Approved"? "Rebate approved ✓ — credited to the ledger" : "Rebate rejected"); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
 }
-function adminEditEstimate(id){
+function aeItemType(inp){ const q=inp.value.trim(); const dl=$("ae-dl"); if(!dl) return; if(!window._wsLite){ wsLiteLoad().then(()=>aeItemType(inp)); return; } if(q.length<2){ dl.innerHTML=""; return; }
+const hits=itmSearch(q, window._wsLite||[], x=>x.name, x=>x.code, 10); dl.innerHTML=hits.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]">${esc(x.cat_name||x.cat||"")}</option>`).join(""); }
+function aeItemPick(inp){ const hid=inp.parentNode.querySelector('input[data-f="WsCode"]'); const v=inp.value.trim(); const m=v.match(/\[([A-Z0-9-]+)\]\s*$/i);
+const it=m? (window._wsLite||[]).find(x=>x.code===m[1]) : (window._wsLite||[]).find(x=>itmNorm(x.name)===itmNorm(v));
+if(it){ inp.value=it.name; if(hid) hid.value=it.code; inp.style.background="#F3FBF6"; }
+else { if(hid) hid.value=""; inp.style.background="#FFF8E6"; if(v) toast("Ye naam Item Master mein nahi — list se chuno (free text item wholesale SO mein nahi jaayega)"); } }
+function adminEditEstimate(id){ wsLiteLoad(); // v100: suggestions ke liye item list
 const e=DB.Estimates.find(x=>x.EstimateID===id);
 if(!isAdmin() && !mgrCanEditEst(e)) return toast("Edit sirf PENDING FOR DISPATCH / ON HOLD tak — dispatch shuru hone ke baad Admin se karwao."); // v39
 openModal("Edit "+id+(isAdmin()?" (Admin)":" (Manager)"), `
@@ -1957,10 +1967,10 @@ openModal("Edit "+id+(isAdmin()?" (Admin)":" (Manager)"), `
 </div>
 <div class="section-h"><h3>Items</h3><div class="ln"></div></div>
 ${itemsOf(id).map(i=>`<div class="item-row">
-<input value="${esc(i.ItemName)}" data-it="${i.RowID}" data-f="ItemName" ${i.WsCode?'readonly style="background:#F3FBF6" title="Wholesale item '+esc(i.WsCode)+' — naam yahan nahi badalta; qty 0 karke hatao"':''}>
+<input value="${esc(i.ItemName)}" data-it="${i.RowID}" data-f="ItemName" list="ae-dl" autocomplete="off" title="Item Master se chuno — type karte hi suggestions" style="${i.WsCode?'background:#F3FBF6':'background:#FFF8E6'}" oninput="aeItemType(this)" onchange="aeItemPick(this)"><input type="hidden" data-it="${i.RowID}" data-f="WsCode" value="${esc(i.WsCode||'')}">
 <input type="number" value="${num(i.Qty)}" data-it="${i.RowID}" data-f="Qty">
 <input type="number" value="${num(i.Price)}" data-it="${i.RowID}" data-f="Price">
-<input value="${money(i.Amount)}" readonly style="background:#F4F7FB"><span></span></div>`).join("")}
+<input value="${money(i.Amount)}" readonly style="background:#F4F7FB"><span></span></div>`).join("")}<datalist id="ae-dl"></datalist>
 <div style="margin-top:1rem"><button class="btn" onclick="saveAdminEdit('${id}')">Save changes</button></div>`);
 }
 async function saveAdminEdit(id){
@@ -1974,15 +1984,15 @@ inputs.forEach(inp=>{ (byRow[inp.dataset.it]=byRow[inp.dataset.it]||{})[inp.data
 let itemsTotal=0; const itChanges=[];
 for(const rid in byRow){
 const it=DB.EstimateItems.find(x=>x.RowID===rid);
-const q=num(byRow[rid].Qty), p=num(byRow[rid].Price), nm=byRow[rid].ItemName;
+const q=num(byRow[rid].Qty), p=num(byRow[rid].Price), nm=byRow[rid].ItemName, wsc=String(byRow[rid].WsCode||"");
 const amt=q*p; itemsTotal+=amt;
-if(nm!==it.ItemName||q!==num(it.Qty)||p!==num(it.Price)) itChanges.push([it,{ItemName:nm, Qty:q, Price:p, Amount:amt}]);
+if(nm!==it.ItemName||q!==num(it.Qty)||p!==num(it.Price)||wsc!==String(it.WsCode||"")) itChanges.push([it,{ItemName:nm, Qty:q, Price:p, Amount:amt, WsCode:wsc}]); // v100: item badla to code bhi
 }
 const cart=num($("ae-cart").value), unl=num($("ae-unl").value), disc=num($("ae-disc").value);
 const grand=itemsTotal+cart+unl-disc;
 // v48: pehle wholesale SO update (Sale Challan ban chuka ho to yahin ruk jata hai — retail mein kuch nahi badalta)
 if(e.Type!=="Return"){
-const soItems=itemsOf(id).filter(i=>i.WsCode).map(i=>({item_code:i.WsCode, qty:num((byRow[i.RowID]||{}).Qty), unit:i.Unit||"Box", retail_price:num((byRow[i.RowID]||{}).Price)})).filter(x=>x.qty>0);
+const soItems=itemsOf(id).map(i=>({item_code:String((byRow[i.RowID]||{}).WsCode||i.WsCode||""), qty:num((byRow[i.RowID]||{}).Qty), unit:i.Unit||"Box", retail_price:num((byRow[i.RowID]||{}).Price)})).filter(x=>x.item_code && x.qty>0); // v100: badla hua code
 if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||e.Address||"",delivery_phone:e.DeliveryPhone||e.Phone||"",delivery_type:(/pick|self/i.test(e.DeliveryType||"")?"Self Pickup":/hold/i.test(e.DeliveryType||"")?"Hold":"Delivery")}, soItems]);
 }
 for(const [it,ch] of itChanges) await updateFields("EstimateItems", it, ch);
