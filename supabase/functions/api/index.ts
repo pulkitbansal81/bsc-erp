@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v37.2 — Supabase (ziva catalog)";
+const SERVER_BUILD = "srv sb-v38 — Supabase (pic share)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -367,7 +367,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsItemPhoto: "masters", wsItemAttrs: "masters", wsPhotoPending: "masters", wsPhotoPendingSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
+  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPicSend: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsItemPhoto: "masters", wsItemAttrs: "masters", wsPhotoPending: "masters", wsPhotoPendingSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -747,6 +747,35 @@ async function zivaSend(phone: string, text: string, by: string) {
   if (j.error) throw new Error("WhatsApp: " + (j.error.message || "send fail"));
   await appendSimple("ZivaChats", [[nowIST(), ph.slice(-10), S(by) + " (ERP)", "out", "text", text.slice(0, 1200)]]);
   return { ok: true };
+}
+// v98: image by link (Storage URL) with caption
+async function zivaSendImage(phone: string, link: string, caption: string, by: string) {
+  let ph = S(phone).replace(/\D/g, ""); if (ph.length === 10) ph = "91" + ph;
+  if (ph.length < 11) throw new Error("Number sahi nahi lag raha");
+  const { tok, pid } = await waCreds();
+  const res = await fetch("https://graph.facebook.com/v21.0/" + pid + "/messages", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: ph, type: "image", image: { link, caption: S(caption).slice(0, 1024) } }),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (j.error) throw new Error("WhatsApp: " + (j.error.message || "send fail"));
+  await appendSimple("ZivaChats", [[nowIST(), ph.slice(-10), S(by) + " (ERP)", "out", "image", "[📷] " + S(caption).slice(0, 300)]]);
+}
+// v98: ERP stock screen → item photos to a WhatsApp number (own phone by default; dealer only inside 24h window)
+async function wsPicSend(codes: string[], phone: string, ur: { name: string; phone: string }) {
+  const list = (codes || []).map(S).filter(Boolean).slice(0, 30); if (!list.length) throw new Error("Koi item nahi");
+  const to = S(phone).trim() || ur.phone; if (!to) throw new Error("Phone number do (Users mein aapka number nahi hai)");
+  const [items, cats] = await Promise.all([wsSel("ws_items", "code", 5000), wsSel("ws_categories")]);
+  const cn: Record<string, string> = {}; (cats as Record<string, unknown>[]).forEach((c) => { cn[S(c.code)] = S(c.name); });
+  const by = new Map((items as Record<string, unknown>[]).map((i) => [S(i.code), i]));
+  let sent = 0, skipped = 0, err = "";
+  for (const c of list) {
+    const i = by.get(c); if (!i || !S(i.photo_url)) { skipped++; continue; }
+    try { await zivaSendImage(to, S(i.photo_url), S(i.name) + "\n" + (cn[S(i.category_code)] || "") + (S(i.finish) ? " · " + S(i.finish) : ""), ur.name); sent++; }
+    catch (e) { err = S((e as Error).message); if (/24|re-engagement|131047|131026/i.test(err)) break; }
+  }
+  if (!sent && err) throw new Error(err + (/24|re-engagement|131047/i.test(err) ? " — is number ne Ziva ko 24 ghante mein message nahi kiya; pehle unse Ziva par 'hi' bhejwao, ya apne number par lekar forward karo" : ""));
+  return { sent, skipped, err };
 }
 async function waTemplateERP(ph: string, name: string, params: string[]) {
   const { tok, pid } = await waCreds();
@@ -1232,6 +1261,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsLists": return { VEHICLE: ["PB10 AB 1234", "PB10 CD 5678"], SALARY: ["Gurpreet", "Sonu", "Raju"], AUTO: ["Sachin", "Anil"] };
     case "wsExpSummary": return [];
     case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": case "wsPhotoPending": return [];
+    case "wsPicSend": return { sent: 0, skipped: 0 };
     case "wsPermsAll": return {};
     case "wsSoInfo": case "wsPoInfo": return null;
   }
@@ -1564,6 +1594,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsListAdd": return await wsRpc("ws_list_add", { p_kind: S(args?.[0]), p_name: S(args?.[1]), p_by: ur.name });
       case "wsExpSummary": return await wsRpc("ws_exp_summary", { p_from: S(args?.[0]), p_to: S(args?.[1]), p_cat: S(args?.[2]) });
       case "wsItemLedger": return await wsRpc("ws_item_ledger", { p_item: S(args?.[0]) });
+      case "wsPicSend": return await wsPicSend((args?.[0] as string[]) || [], S(args?.[1]), ur); // v98
       case "wsPartyLedger": return await wsRpc("ws_party_ledger", { p_party: S(args?.[0]) });
       case "wsLedgerMark": return await wsRpc("ws_ledger_mark", { p_party: S(args?.[0]), p_ref: S(args?.[1]), p_on: !!args?.[2], p_by: ur.name }); // v73 green tick
     }

@@ -819,14 +819,16 @@ const q=(window._wsStQ||"").toLowerCase();
 const items=wsItems().filter(i=>i.category_code===cat && (!q || (i.name+" "+i.code).toLowerCase().includes(q)));
 let tO=0,tC=0;
 const rows=items.map(i=>{ const o=wsOpeningOf(i.code), c=wsStockOf(i.code); tO+=o; tC+=c;
-return `<tr class="click" onclick="window._wsStItem='${i.code}';render()"><td><b>${esc(i.name)}</b></td><td class="r">${i.sp1==null?"—":money(i.sp1)}${i.sp2!=null?' / '+money(i.sp2):''}</td><td>${esc(i.code)}</td><td class="r">${o?q2(o):""}</td><td class="r" style="${c<0?'color:var(--bad)':''}"><b>${q2(c)}</b></td></tr>`; }).join("");
+return `<tr class="click" onclick="window._wsStItem='${i.code}';render()"><td>${wsPicBtn(i)}</td><td><b>${esc(i.name)}</b></td><td class="r">${i.sp1==null?"—":money(i.sp1)}${i.sp2!=null?' / '+money(i.sp2):''}</td><td>${esc(i.code)}</td><td class="r">${o?q2(o):""}</td><td class="r" style="${c<0?'color:var(--bad)':''}"><b>${q2(c)}</b></td></tr>`; }).join("");
+const nPic=items.filter(i=>i.photo_url).length;
 return `<button class="btn small ghost" onclick="window._wsCat='';window._wsStQ='';render()">← Categories</button>
 <div class="card" style="margin-top:.5rem">
 <div class="section-h"><h3 style="color:var(--bad)">${esc(wsCatName(cat))}</h3><div class="ln"></div>
-<input id="ws-stq" placeholder="Search here…" value="${esc(window._wsStQ||'')}" oninput="window._wsStQ=this.value;window._refocusId=this.id;render()" style="max-width:240px"></div>
-<div class="tbl-wrap"><table><tr><th>Item Name</th><th class="r">Sale Rate (P1/P2)</th><th>Itemcode</th><th class="r">Opening</th><th class="r">Closing</th></tr>
-${rows||'<tr><td colspan="5" class="muted">Koi item nahi.</td></tr>'}
-<tr style="border-top:2px solid var(--brand)"><td><b>TOTAL (${items.length} items)</b></td><td></td><td></td><td class="r"><b>${tO}</b></td><td class="r"><b>${tC}</b></td></tr>
+<input id="ws-stq" placeholder="Search here…" value="${esc(window._wsStQ||'')}" oninput="window._wsStQ=this.value;window._refocusId=this.id;render()" style="max-width:240px">
+${nPic?`<button class="btn small dark" title="Is category ke sab items ki photos (naam ke saath) WhatsApp par" onclick="wsPicShare(${JSON.stringify(items.filter(i=>i.photo_url).map(i=>i.code)).replace(/"/g,'&quot;')},'${esc(wsCatName(cat))}')">📷 Share all pics (${nPic})</button>`:''}</div>
+<div class="tbl-wrap"><table><tr><th></th><th>Item Name</th><th class="r">Sale Rate (P1/P2)</th><th>Itemcode</th><th class="r">Opening</th><th class="r">Closing</th></tr>
+${rows||'<tr><td colspan="6" class="muted">Koi item nahi.</td></tr>'}
+<tr style="border-top:2px solid var(--brand)"><td></td><td><b>TOTAL (${items.length} items)</b></td><td></td><td></td><td class="r"><b>${tO}</b></td><td class="r"><b>${tC}</b></td></tr>
 </table></div></div>`;
 }
 let gO=0,gC=0;
@@ -834,7 +836,8 @@ const catRows=wsCats().map(c=>{
 const its=wsItems().filter(i=>i.category_code===c.code);
 const o=its.reduce((a,i)=>a+wsOpeningOf(i.code),0), q=its.reduce((a,i)=>a+wsStockOf(i.code),0);
 gO+=o; gC+=q;
-return `<tr class="click" onclick="window._wsCat='${c.code}';render()"><td><b>${esc(c.name)}</b></td><td class="muted">${its.length} items</td><td class="r">${o?q2(o):""}</td><td class="r"><b>${q2(q)}</b></td></tr>`;
+const pc=its.filter(i=>i.photo_url).map(i=>i.code);
+return `<tr class="click" onclick="window._wsCat='${c.code}';render()"><td><b>${esc(c.name)}</b></td><td class="muted" style="white-space:nowrap">${its.length} items ${pc.length?`<button class="btn small ghost" style="padding:.1rem .4rem" title="Sab photos share" onclick="event.stopPropagation();wsPicShare(${JSON.stringify(pc).replace(/"/g,'&quot;')},'${esc(c.name)}')">📷 ${pc.length}</button>`:''}</td><td class="r">${o?q2(o):""}</td><td class="r"><b>${q2(q)}</b></td></tr>`;
 }).join("");
 const gq=(window._wsStGlobalQ||"").trim().toLowerCase();
 if(gq.length>=1){
@@ -842,10 +845,11 @@ const hits=wsItems().filter(i=>(i.name+" "+i.code).toLowerCase().includes(gq)).s
 return `<div class="card"><div class="section-h"><h3>🔍 Stock search</h3><div class="ln"></div>
 <input id="ws-gstq" autocomplete="off" placeholder="Item ke kuch akshar…" value="${esc(window._wsStGlobalQ||'')}" oninput="window._wsStGlobalQ=this.value;window._refocusId=this.id;render()" style="max-width:260px">
 <button class="btn small ghost" onclick="window._wsStGlobalQ='';render()">✖</button></div>
-<div class="tbl-wrap"><table><tr><th>Item Name</th><th>Category</th><th>Itemcode</th><th class="r">Closing</th></tr>
-${hits.map(i=>{const c=wsStockOf(i.code); return `<tr class="click" onclick="window._wsCat='';window._wsStItem='${i.code}';render()"><td><b>${esc(i.name)}</b></td><td class="muted">${esc(wsCatName(i.category_code))}</td><td>${esc(i.code)}</td><td class="r" style="${c<0?'color:var(--bad)':''}"><b>${q2(c)}</b></td></tr>`;}).join("")||'<tr><td colspan="4" class="muted">Koi item nahi mila.</td></tr>'}
+<div class="tbl-wrap"><table><tr><th></th><th>Item Name</th><th>Category</th><th>Itemcode</th><th class="r">Closing</th></tr>
+${hits.map(i=>{const c=wsStockOf(i.code); return `<tr class="click" onclick="window._wsCat='';window._wsStItem='${i.code}';render()"><td>${wsPicBtn(i)}</td><td><b>${esc(i.name)}</b></td><td class="muted">${esc(wsCatName(i.category_code))}</td><td>${esc(i.code)}</td><td class="r" style="${c<0?'color:var(--bad)':''}"><b>${q2(c)}</b></td></tr>`;}).join("")||'<tr><td colspan="4" class="muted">Koi item nahi mila.</td></tr>'}
 </table></div></div>`;
 }
+window._wsPicTotal=null;
 return `<div class="card"><div class="section-h"><h3>🗃 Stock Ledger — category chuno</h3><div class="ln"></div>
 <input id="ws-gstq" autocomplete="off" placeholder="🔍 Item search (kuch akshar)…" value="" oninput="window._wsStGlobalQ=this.value;window._refocusId=this.id;render()" style="max-width:240px">
 <button class="btn small" onclick="wsStockPDF()">⬇ Download PDF</button>
@@ -855,6 +859,38 @@ ${catRows||'<tr><td colspan="4" class="muted">Pehle Masters mein categories bana
 <tr style="border-top:2px solid var(--brand)"><td><b>TOTAL</b></td><td></td><td class="r"><b>${gO}</b></td><td class="r"><b>${gC}</b></td></tr>
 </table></div></div>`;
 }
+/* ===== v98: share item photos (naam ke saath) on WhatsApp ===== */
+function wsPicBtn(i){ return i.photo_url? `<button class="btn small ghost" style="padding:.1rem .4rem" title="Photo share (naam ke saath)" onclick="event.stopPropagation();wsPicShare(['${i.code}'])">📷</button>` : ""; }
+async function wsPicStamp(it){ // photo + neeche naam ki patti → JPEG File
+const url=it.photo_url; const im=await new Promise((res,rej)=>{ const x=new Image(); x.crossOrigin="anonymous"; x.onload=()=>res(x); x.onerror=()=>rej(new Error("Photo load nahi hui: "+it.name)); x.src=url; });
+const W=Math.min(1000, im.naturalWidth||1000), sc=W/(im.naturalWidth||W), H=Math.round((im.naturalHeight||W)*sc), band=Math.round(W*0.11);
+const c=document.createElement("canvas"); c.width=W; c.height=H+band; const g=c.getContext("2d");
+g.fillStyle="#fff"; g.fillRect(0,0,W,H+band); g.drawImage(im,0,0,W,H);
+g.fillStyle="#0B1D33"; g.fillRect(0,H,W,band);
+g.fillStyle="#fff"; g.textBaseline="middle"; let fs=Math.round(band*0.42); g.font="bold "+fs+"px Arial"; while(g.measureText(it.name).width>W-24 && fs>12){ fs-=2; g.font="bold "+fs+"px Arial"; }
+g.fillText(it.name, 12, H+band*0.38);
+g.font=Math.round(band*0.26)+"px Arial"; g.fillStyle="#DCE6F5"; g.fillText((wsCatName(it.category_code)||"")+(it.finish?" · "+it.finish:"")+"   —  BSC Tiles", 12, H+band*0.76);
+const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",0.85));
+return new File([blob], it.name.replace(/[\\\/:*?"<>|]+/g," ").trim()+".jpg", {type:"image/jpeg"}); }
+async function wsPicShare(codes, label){
+const items=codes.map(wsItemByCode).filter(i=>i&&i.photo_url); if(!items.length) return toast("Photo nahi hai.");
+const canShare = !!(navigator.share && navigator.canShare && navigator.canShare({files:[new File([""],"x.jpg",{type:"image/jpeg"})]}));
+const N=10; const batches=[]; for(let i=0;i<items.length;i+=N) batches.push(items.slice(i,i+N));
+const title=label? label+" — "+items.length+" photos" : items[0].name;
+openModal("📷 Share photos", `<div class="muted" style="font-size:.8rem"><b>${esc(title)}</b><br>Har photo par item ka naam chhapa hoga.</div>
+${canShare?`<div style="margin-top:.6rem"><b>Phone se share (WhatsApp chuno):</b><div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.3rem">${batches.map((b,ix)=>`<button class="btn small" id="ws-pic-b${ix}" onclick="wsPicShareBatch(${ix})">📤 ${batches.length>1?`Batch ${ix+1} (${ix*N+1}–${ix*N+b.length})`:'Share'}</button>`).join("")}</div>${batches.length>1?'<div class="muted" style="font-size:.75rem;margin-top:.2rem">WhatsApp ek baar mein 10 photos leta hai — har batch alag se bhejo (same chat chun lena).</div>':''}</div>`:''}
+<div style="margin-top:.8rem"><b>Ziva se WhatsApp par bhejo:</b><div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin-top:.3rem"><input id="ws-pic-ph" placeholder="Number (khaali = aapka apna)" style="max-width:220px"> <button class="btn small dark" onclick="wsPicSendZiva()">📲 Bhejo (${items.length})</button></div>
+<div class="muted" style="font-size:.75rem;margin-top:.2rem">Apne number par lekar dealer ko forward karo. Dealer ke number par seedha tabhi jaayega jab usne Ziva ko pichhle 24 ghante mein message kiya ho.</div></div>
+${!canShare?'':''}<div style="margin-top:.8rem"><button class="btn small ghost" onclick="wsPicDownload()">⬇ Download (${items.length})</button></div>`);
+window._wsPicSel={items,batches}; }
+async function wsPicShareBatch(ix){ const b=(window._wsPicSel||{}).batches[ix]; if(!b) return; busy(true,"Photos taiyaar…");
+try{ const files=[]; for(const it of b) files.push(await wsPicStamp(it)); busy(false);
+ await navigator.share({files, title:"BSC Tiles", text:b.map(i=>i.name).join("\n")}); const btn=$("ws-pic-b"+ix); if(btn){ btn.textContent="✓ "+btn.textContent.replace(/^📤 /,""); btn.classList.add("ghost"); } }
+catch(e){ busy(false); if(!/abort|cancel/i.test(e.message)) toast(e.message); } }
+async function wsPicSendZiva(){ const sel=window._wsPicSel||{}; const ph=($("ws-pic-ph")||{}).value||""; busy(true,"Ziva bhej rahi hai…");
+try{ const r=await gsRun("wsPicSend",[sel.items.map(i=>i.code), ph]); busy(false); toast("✓ "+r.sent+" photos bheji"+(r.skipped?" · "+r.skipped+" skip":"")+(r.err&&r.sent?" · kuch fail: "+r.err:"")); if(r.sent) closeModal(); }catch(e){ busy(false); toast(e.message); } }
+async function wsPicDownload(){ const sel=window._wsPicSel||{}; busy(true,"Photos taiyaar…");
+try{ for(const it of sel.items){ const f=await wsPicStamp(it); const a=document.createElement("a"); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); a.remove(); await new Promise(r=>setTimeout(r,250)); } busy(false); }catch(e){ busy(false); toast(e.message); } }
 /* v46: STOCK-IN-HAND PDF — Busy report format (category header, items, subtotal, grand total) */
 function wsStockPDF(){
 const f3=q2; // v51: 2 decimal
@@ -920,7 +956,7 @@ ${lines}
 <tr style="border-top:2px solid var(--brand)"><td colspan="4"><b>TOTAL</b></td><td class="r"><b>${q2(tIn+open)}</b></td><td class="r"><b>${q2(tOut)}</b></td><td></td><td class="r"><b>${q2(bal)}</b></td></tr>
 </table></div>`;
 }
-return `<button class="btn small ghost" onclick="window._wsStItem='';window._wsLedgerFor='';render()">← Items</button>
+return `<button class="btn small ghost" onclick="window._wsStItem='';window._wsLedgerFor='';render()">← Items</button> ${it.photo_url?`<img src="${esc(it.photo_url)}" style="width:34px;height:34px;object-fit:cover;border-radius:4px;vertical-align:middle;margin:0 .3rem;cursor:zoom-in" onclick="wsPhotoView('${code}')"> <button class="btn small dark" onclick="wsPicShare(['${code}'])">📷 Share photo</button>`:''}
 <div class="card" style="margin-top:.5rem">
 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;border-bottom:2px solid var(--brand);padding-bottom:.4rem;margin-bottom:.5rem">
 <b style="color:var(--bad);font-size:1.05rem">${esc(it.name||code)}</b>
@@ -1481,5 +1517,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v39.2 — photo import review";
+window._WS_BUILD="WS v40 — share item photos";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
