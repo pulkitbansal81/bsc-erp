@@ -1864,7 +1864,7 @@ function ssKitItems(){ return (window._wsLite||[]).filter(x=>x.kit); }
 function ssUsingKit(){ return ssKitItems().length>0; }
 function ssPcRate(x){ if(x.sample_rate!=null && x.sample_rate!=="") return num(x.sample_rate); const p=num(x.ppb), s1=num(x.sp1); return (p>0&&s1>0)? Math.round(s1/p*100)/100 : 0; }
 function ssCompanies(){
-if(ssUsingKit()){ const m={}; ssKitItems().forEach(x=>{ const n=x.cat_name||x.cat||"—"; m[n]=1; }); return Object.keys(m).sort((a,b)=>a.localeCompare(b)); }
+const nc=window.wsNatCmp||((a,b)=>a.localeCompare(b)); if(ssUsingKit()){ const m={}; ssKitItems().forEach(x=>{ const n=x.cat_name||x.cat||"—"; m[n]=1; }); return Object.keys(m).sort(nc); }
 return [...new Set(ssMasterRows().map(r=>r.Company))].sort((a,b)=>a.localeCompare(b)); }
 function ssDesignRows(co){
 if(ssUsingKit()) return ssKitItems().filter(x=>String(x.cat_name||x.cat||"—").toLowerCase()===String(co).trim().toLowerCase()).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>({Company:co, Design:x.name, Rate:ssPcRate(x), Code:x.code}));
@@ -4940,7 +4940,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v98 — share item photos (stock)";
+window._BUILD = "BUILD v99 — natural sort + print narration bold";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
