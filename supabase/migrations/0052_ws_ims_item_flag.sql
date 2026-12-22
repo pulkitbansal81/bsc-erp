@@ -1,0 +1,93 @@
+-- v102.4: item-level IMS flag (false = is item ko IMS se bahar)
+alter table ws_items add column if not exists ims boolean not null default true;
+
+create or replace function ws_ims_set(p_rows jsonb, p_by text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r jsonb; n int := 0;
+begin
+  for r in select * from jsonb_array_elements(coalesce(p_rows,'[]'::jsonb)) loop
+    if r->>'kind' = 'cat' then
+      update ws_categories set
+        lead_days = case when r ? 'lead_days' then nullif(r->>'lead_days','')::numeric else lead_days end,
+        supplier_code = case when r ? 'supplier_code' then nullif(r->>'supplier_code','') else supplier_code end,
+        ims = case when r ? 'ims' then (r->>'ims')::boolean else ims end
+      where code = r->>'code';
+    else
+      update ws_items set
+        adc = case when r ? 'adc' then nullif(r->>'adc','')::numeric else adc end,
+        sf = case when r ? 'sf' then nullif(r->>'sf','')::numeric else sf end,
+        adc_mode = case when r ? 'adc_mode' then coalesce(nullif(r->>'adc_mode',''),'auto') else adc_mode end,
+        ims = case when r ? 'ims' then (r->>'ims')::boolean else ims end
+      where code = r->>'code';
+    end if;
+    if found then n := n + 1; end if;
+  end loop;
+  insert into ws_audit(by_, kind, ref, note) values (coalesce(p_by,''), 'ims-set', 'ims', n || ' rows');
+  return jsonb_build_object('n', n);
+end $$;
+
+create or replace function ws_ims_data()
+returns jsonb language sql stable security definer set search_path = public as $$
+  with st as (
+    select vi.item_code,
+           sum(case when v.vtype in ('PURCHASE','OPENING','SRETURN') then vi.qty when v.vtype='SALE' then -vi.qty else 0 end) as closing,
+           sum(case when v.vtype='HOLD' and v.status='Open' then vi.qty else 0 end) as reserved
+    from ws_voucher_items vi join ws_vouchers v on v.vno = vi.vno
+    where v.status in ('Active','Open') group by vi.item_code
+  ), o30 as (
+    select vi.item_code, sum(case when v.vtype='SALE' then vi.qty when v.vtype='SRETURN' then -vi.qty else 0 end) as out30
+    from ws_voucher_items vi join ws_vouchers v on v.vno = vi.vno
+    where v.status='Active' and v.vtype in ('SALE','SRETURN') and v.vdate >= current_date - 30 group by vi.item_code
+  ), o90 as (
+    select vi.item_code, sum(case when v.vtype='SALE' then vi.qty when v.vtype='SRETURN' then -vi.qty else 0 end) as out90
+    from ws_voucher_items vi join ws_vouchers v on v.vno = vi.vno
+    where v.status='Active' and v.vtype in ('SALE','SRETURN') and v.vdate >= current_date - 90 group by vi.item_code
+  ), tr as (
+    select pi.item_code, sum(case when lower(pi.unit)='pcs' and coalesce(ws_item_ppb(pi.item_code),0) > 0 then pi.qty / ws_item_ppb(pi.item_code) else pi.qty end) as transit,
+           string_agg(distinct p.pono, ', ') as ponos
+    from ws_po_items pi join ws_po p on p.pono = pi.pono
+    where p.status = 'Open' group by pi.item_code
+  ), hist as (
+    select item_code, string_agg(substr(band,1,1), '' order by d) as strip,
+           sum(case when band='red' and d >= current_date-15 then 1 else 0 end) as red15,
+           sum(case when band='purple' and d >= current_date-30 then 1 else 0 end) as purple30,
+           count(*) filter (where d >= current_date-30) as days30
+    from ws_ims_daily where d >= current_date - 15 group by item_code
+  ), hist30 as (
+    select item_code, sum(case when band='purple' then 1 else 0 end) as purple30, count(*) as days30
+    from ws_ims_daily where d >= current_date - 30 group by item_code
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'code', i.code, 'name', i.name, 'cat', i.category_code, 'cat_name', c.name,
+    'lead', c.lead_days, 'supplier', c.supplier_code, 'ims', coalesce(i.ims,true), 'adc', i.adc, 'sf', i.sf, 'adc_mode', i.adc_mode,
+    'ppb', coalesce(i.pcs_per_box, c.pcs_per_box),
+    'closing', round(coalesce(st.closing,0),2), 'reserved', round(coalesce(st.reserved,0),2),
+    'transit', round(coalesce(tr.transit,0),2), 'ponos', coalesce(tr.ponos,''),
+    'out30', round(coalesce(o30.out30,0),2), 'out90', round(coalesce(o90.out90,0),2),
+    'strip', coalesce(hist.strip,''), 'red15', coalesce(hist.red15,0), 'purple30', coalesce(hist30.purple30,0), 'days30', coalesce(hist30.days30,0)
+  ) order by c.name, i.name), '[]'::jsonb)
+  from ws_items i join ws_categories c on c.code = i.category_code
+  left join st on st.item_code = i.code left join o30 on o30.item_code = i.code left join o90 on o90.item_code = i.code
+  left join tr on tr.item_code = i.code left join hist on hist.item_code = i.code left join hist30 on hist30.item_code = i.code
+  where i.status = 'Active' and coalesce(c.ims, true);
+$$;
+
+create or replace function ws_ims_snapshot(p_d date default current_date)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  insert into ws_ims_daily(d, item_code, closing, reserved, transit, max_level, avail_pct, band)
+  select p_d, x.code, x.closing, x.reserved, x.transit, x.mx,
+         case when x.mx > 0 then round((x.closing - x.reserved + x.transit) / x.mx * 100, 1) else null end,
+         ws_ims_band(case when x.mx > 0 then (x.closing - x.reserved + x.transit) / x.mx * 100 else null end, x.mx)
+  from (
+    select (e->>'code') as code, (e->>'closing')::numeric as closing, (e->>'reserved')::numeric as reserved, (e->>'transit')::numeric as transit,
+           case when (e->>'adc') is not null and (e->>'lead') is not null and (e->>'sf') is not null
+                then (e->>'adc')::numeric * (e->>'lead')::numeric * (e->>'sf')::numeric else null end as mx
+    from jsonb_array_elements(ws_ims_data()) e where coalesce((e->>'ims')::boolean, true)
+  ) x
+  on conflict (d, item_code) do update set closing = excluded.closing, reserved = excluded.reserved, transit = excluded.transit,
+    max_level = excluded.max_level, avail_pct = excluded.avail_pct, band = excluded.band;
+  get diagnostics n = row_count;
+  return jsonb_build_object('d', p_d, 'n', n);
+end $$;

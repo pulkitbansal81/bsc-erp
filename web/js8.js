@@ -3,7 +3,7 @@
    Max Level = ADC × Lead days (category) × Safety Factor · Available% = (Closing − SO reserved + PO transit) ÷ Max
    Bands: 🔴 <33 · 🟡 33–66 · 🟢 66–100 · 🟣 >100 · ⚪ setup baaki. Nightly snapshot → 15-din trend strip → SF review.
    Reorder → supplier-wise PO (existing PO module). Sab READ-ONLY except: lead/supplier/ADC/SF edits (Admin), Create PO. */
-window._IMS_BUILD = "IMS v1.2";
+window._IMS_BUILD = "IMS v1.3";
 window._imsTab = window._imsTab || "dash";
 const IMS_B = { red: ["🔴", "Critical (<33%)", "#FDE2E2"], yellow: ["🟡", "Reorder (33–66%)", "#FFF3BF"], green: ["🟢", "Healthy (66–100%)", "#E3F6E5"], purple: ["🟣", "Overstock (>100%)", "#EBE3F7"], none: ["⚪", "Setup baaki", "#F1F3F6"] };
 
@@ -19,8 +19,9 @@ function imsAvailQty(i) { return num(i.closing) - num(i.reserved) + (window._ims
 function imsPct(i) { const m = imsMax(i); return m > 0 ? imsAvailQty(i) / m * 100 : null; }
 function imsBand(i) { const p = imsPct(i); if (p === null) return "none"; return p < 33 ? "red" : p < 66 ? "yellow" : p <= 100 ? "green" : "purple"; }
 function imsDaysLeft(i) { return num(i.adc) > 0 ? Math.max(0, Math.floor((num(i.closing) - num(i.reserved)) / num(i.adc))) : null; }
+function imsAll() { return (window._IMS || []).filter(i => i.ims !== false); } // v1.3: item-level IMS flag
 function imsRows() {
-  const L = window._IMS || []; const q = String(window._imsQ || "").trim().toLowerCase(), cat = window._imsCat || "", band = window._imsBand || "";
+  const L = imsAll(); const q = String(window._imsQ || "").trim().toLowerCase(), cat = window._imsCat || "", band = window._imsBand || "";
   return L.filter(i => (!cat || i.cat === cat) && (!q || (i.name + " " + i.code).toLowerCase().includes(q)) && (!band || imsBand(i) === band));
 }
 function imsStrip(i) { const s = String(i.strip || ""); if (!s) return '<span class="muted" style="font-size:.7rem">—</span>'; const col = { r: "#E5484D", y: "#E6B800", g: "#2E9E4F", p: "#8E5BD1", n: "#C9CED6" }; return `<span title="Last ${s.length} din (purana → aaj)" style="display:inline-flex;gap:1px">${s.split("").map(c => `<i style="display:inline-block;width:6px;height:12px;border-radius:1px;background:${col[c] || "#C9CED6"}"></i>`).join("")}</span>`; }
@@ -37,7 +38,7 @@ function wsIms() {
 
 /* ---------- Dashboard ---------- */
 function imsDash() {
-  const all = (window._IMS || []); const cnt = { red: 0, yellow: 0, green: 0, purple: 0, none: 0 }; all.forEach(i => cnt[imsBand(i)]++);
+  const all = imsAll(); const cnt = { red: 0, yellow: 0, green: 0, purple: 0, none: 0 }; all.forEach(i => cnt[imsBand(i)]++);
   const rows = imsRows().slice().sort((a, b) => { const pa = imsPct(a), pb = imsPct(b); if (pa === null && pb === null) return wsNatCmp(a.name, b.name); if (pa === null) return 1; if (pb === null) return -1; return pa - pb; });
   return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.5rem;margin-top:.6rem">
   ${Object.keys(IMS_B).map(b => `<div class="card click" style="padding:.6rem .8rem;background:${IMS_B[b][2]};${window._imsBand === b ? "outline:2px solid var(--brand)" : ""}" onclick="window._imsBand=window._imsBand==='${b}'?'':'${b}';render()"><div style="font-size:1.4rem;font-weight:800">${cnt[b]}</div><div style="font-size:.78rem">${IMS_B[b][0]} ${IMS_B[b][1]}</div></div>`).join("")}
@@ -69,10 +70,10 @@ async function imsSaveItem(code) {
 
 /* ---------- SF Review (15-din baithak) ---------- */
 function imsSfReview() {
-  const L = (window._IMS || []).filter(i => imsMax(i) > 0);
+  const L = imsAll().filter(i => imsMax(i) > 0);
   const up = L.filter(i => num(i.red15) >= 8 && num(i.out30) > 0).sort((a, b) => b.red15 - a.red15 || b.out30 - a.out30);
   const down = L.filter(i => num(i.days30) >= 20 && num(i.purple30) >= num(i.days30) && num(i.purple30) >= 20).sort((a, b) => (imsPct(b) || 0) - (imsPct(a) || 0));
-  const nodata = (window._IMS || []).some(i => String(i.strip || "").length >= 15) ? "" : `<div class="muted" style="font-size:.8rem;margin-top:.4rem">ℹ Trend ke liye roz raat snapshot banta hai — 15 din baad ye list poori tarah kaam karegi (abhi ${Math.max(0, ...(window._IMS || []).map(i => String(i.strip || "").length))} din ka data).</div>`;
+  const nodata = imsAll().some(i => String(i.strip || "").length >= 15) ? "" : `<div class="muted" style="font-size:.8rem;margin-top:.4rem">ℹ Trend ke liye roz raat snapshot banta hai — 15 din baad ye list poori tarah kaam karegi (abhi ${Math.max(0, ...imsAll().map(i => String(i.strip || "").length))} din ka data).</div>`;
   const row = (i, why) => `<tr style="background:${IMS_B[imsBand(i)][2]}"><td><b>${esc(i.name)}</b><div class="muted" style="font-size:.72rem">${esc(i.cat_name)} · ${why}</div></td><td class="r">${qn(i.closing)}</td><td class="r">${qn(imsMax(i))}</td><td class="r">${Math.round(imsPct(i))}%</td><td class="r">${qn(i.out30)}</td><td>${imsStrip(i)}</td><td class="r">${isAdmin() ? `<input type="number" step="0.5" value="${i.sf == null ? "" : i.sf}" style="width:64px;text-align:right;padding:.2rem .3rem" onchange="imsSfInline('${i.code}',this)">` : qn(i.sf)}</td><td class="r muted">${i.adc == null ? "—" : qn(i.adc)} × ${i.lead == null ? "—" : qn(i.lead)}</td></tr>`;
   const tbl = (rows, why) => `<div class="tbl-wrap"><table><tr><th>Item</th><th class="r">Closing</th><th class="r">Max</th><th class="r">Avail%</th><th class="r">30d out</th><th>15-din</th><th class="r">SF ✎</th><th class="r">ADC × Lead</th></tr>${rows.map(i => row(i, why(i))).join("") || `<tr><td colspan="8" class="muted">Abhi koi nahi.</td></tr>`}</table></div>`;
   return `<div class="card" style="margin-top:.6rem"><div class="section-h"><h3>⬆ SF badhao? — baar-baar RED, phir bhi bik raha hai (${up.length})</h3><div class="ln"></div></div>
@@ -106,7 +107,7 @@ function imsRoTick(code, on, sg) { const R = window._imsRo; R[code] = Object.ass
 function imsRoQty(code, v) { const R = window._imsRo; R[code] = Object.assign(R[code] || {}, { qty: num(v), on: num(v) > 0 ? true : (R[code] || {}).on }); render(); }
 function imsRoTickAll(codes, on) { const R = window._imsRo; codes.forEach(c => { const i = (window._IMS || []).find(x => x.code === c); R[c] = Object.assign(R[c] || { qty: imsSuggest(i) }, { on }); }); render(); }
 async function imsCreatePOs() {
-  const R = window._imsRo || {}; const L = window._IMS || [];
+  const R = window._imsRo || {}; const L = imsAll();
   const picked = L.filter(i => R[i.code] && R[i.code].on && num(R[i.code].qty) > 0 && i.supplier);
   if (!picked.length) return toast("Kuch tick karo (supplier set hona chahiye).");
   const bySup = {}; picked.forEach(i => { (bySup[i.supplier] = bySup[i.supplier] || []).push(i); });
@@ -125,7 +126,7 @@ async function imsCreatePOs() {
 
 /* ---------- Setup ---------- */
 function imsSetup() {
-  const L = window._IMS || []; const adm = isAdmin();
+  const L = imsAll(); const adm = isAdmin(); const excl = (window._IMS || []).filter(i => i.ims === false);
   const cats = {}; L.forEach(i => { if (!cats[i.cat]) cats[i.cat] = { code: i.cat, name: i.cat_name, lead: i.lead, supplier: i.supplier, n: 0, set: 0 }; cats[i.cat].n++; if (imsMax(i) > 0) cats[i.cat].set++; });
   const allCats = wsCats().filter(c => !cats[c.code]);
   const sups = wsParties().slice().sort((a, b) => wsNatCmp(a.name, b.name));
@@ -142,9 +143,12 @@ function imsSetup() {
   <div class="card" style="margin-top:.6rem"><div class="section-h"><h3>2. Items — ADC + SF</h3><div class="ln"></div>${adm ? `<button class="btn small ghost" onclick="imsXlsDownload()">⬇ Excel</button> <button class="btn small ghost" onclick="imsXlsUpload()">⬆ Excel</button> <button class="btn small dark" onclick="imsAdcAuto()">⟳ ADC auto (90 din)</button>` : ""}</div>
   <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-bottom:.4rem"><select onchange="window._imsCat=this.value;render()" style="max-width:240px"><option value="">— Sab categories —</option>${imsCatOpts2(window._imsCat || "")}</select><input id="ims-q2" placeholder="Item search…" value="${esc(window._imsQ || "")}" oninput="window._imsQ=this.value;window._refocusId=this.id;render()" style="max-width:220px">
   ${adm ? `<span class="muted" style="font-size:.75rem">SF sab ko ek saath: </span><input type="number" step="0.5" id="ims-sf-all" placeholder="e.g. 4.5" style="width:70px"> <button class="btn small ghost" onclick="imsSfBulk()">Apply (filter wale ${rows.length})</button>` : ""}</div>
-  <div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table><thead style="position:sticky;top:0;z-index:2"><tr><th>Item</th><th>Category</th><th class="r">90d out</th><th class="r">ADC</th><th>Mode</th><th class="r">SF</th><th class="r">Lead</th><th class="r">Max</th></tr></thead>
-  <tbody>${rows.map(i => `<tr><td><b>${esc(i.name)}</b></td><td class="muted">${esc(i.cat_name)}</td><td class="r muted">${qn(i.out90)}</td><td class="r">${adm ? `<input type="number" step="any" value="${i.adc == null ? "" : i.adc}" style="width:70px;text-align:right;padding:.2rem .3rem" onchange="imsItemInline('${i.code}',{adc:this.value===''?null:num(this.value)},this)">` : (i.adc ?? "—")}</td><td>${adm ? `<select style="padding:.15rem .3rem;font-size:.78rem" onchange="imsItemInline('${i.code}',{adc_mode:this.value},this)"><option value="auto" ${i.adc_mode !== "manual" ? "selected" : ""}>auto</option><option value="manual" ${i.adc_mode === "manual" ? "selected" : ""}>manual</option></select>` : esc(i.adc_mode)}</td><td class="r">${adm ? `<input type="number" step="0.5" value="${i.sf == null ? "" : i.sf}" style="width:60px;text-align:right;padding:.2rem .3rem" onchange="imsItemInline('${i.code}',{sf:this.value===''?null:num(this.value)},this)">` : (i.sf ?? "—")}</td><td class="r muted">${i.lead ?? "—"}</td><td class="r"><b>${imsMax(i) ? qn(imsMax(i)) : "—"}</b></td></tr>`).join("")}</tbody></table></div></div>`;
+  <div class="tbl-wrap" id="ims-item-wrap" style="max-height:60vh;overflow:auto"><table><thead style="position:sticky;top:0;z-index:2"><tr><th title="Untick = item IMS se bahar">IMS</th><th>Item</th><th>Category</th><th class="r">90d out</th><th class="r">ADC</th><th>Mode</th><th class="r">SF</th><th class="r">Lead</th><th class="r">Max</th></tr></thead>
+  <tbody>${rows.map(i => `<tr><td>${adm ? `<input type="checkbox" checked title="Untick = IMS se bahar" onchange="imsItemIms('${i.code}',false)" style="width:auto">` : "✓"}</td><td><b>${esc(i.name)}</b></td><td class="muted">${esc(i.cat_name)}</td><td class="r muted">${qn(i.out90)}</td><td class="r">${adm ? `<input type="number" step="any" value="${i.adc == null ? "" : i.adc}" style="width:70px;text-align:right;padding:.2rem .3rem" onchange="imsItemInline('${i.code}',{adc:this.value===''?null:num(this.value)},this)">` : (i.adc ?? "—")}</td><td>${adm ? `<select style="padding:.15rem .3rem;font-size:.78rem" onchange="imsItemInline('${i.code}',{adc_mode:this.value},this)"><option value="auto" ${i.adc_mode !== "manual" ? "selected" : ""}>auto</option><option value="manual" ${i.adc_mode === "manual" ? "selected" : ""}>manual</option></select>` : esc(i.adc_mode)}</td><td class="r">${adm ? `<input type="number" step="0.5" value="${i.sf == null ? "" : i.sf}" style="width:60px;text-align:right;padding:.2rem .3rem" onchange="imsItemInline('${i.code}',{sf:this.value===''?null:num(this.value)},this)">` : (i.sf ?? "—")}</td><td class="r muted">${i.lead ?? "—"}</td><td class="r"><b>${imsMax(i) ? qn(imsMax(i)) : "—"}</b></td></tr>`).join("")}</tbody></table></div>
+  ${excl.length ? `<details style="margin-top:.6rem"><summary class="muted" style="cursor:pointer">IMS se bahar items (${excl.length}) — wapas shamil karne ke liye tick</summary><div class="tbl-wrap" style="max-height:40vh;overflow:auto"><table>${excl.sort((a, b) => wsNatCmp(a.cat_name, b.cat_name) || wsNatCmp(a.name, b.name)).map(i => `<tr><td>${adm ? `<input type="checkbox" onchange="imsItemIms('${i.code}',true)" style="width:auto">` : ""}</td><td>${esc(i.name)}</td><td class="muted">${esc(i.cat_name)}</td></tr>`).join("")}</table></div></details>` : ""}</div>`;
 }
+async function imsItemIms(code, on) { const i = (window._IMS || []).find(x => x.code === code); if (!i) return; const w = $("ims-item-wrap"); const st = w ? w.scrollTop : 0, py = window.scrollY;
+  try { await gsRun("wsImsSet", [[{ kind: "item", code, ims: on }]]); i.ims = on; render(); setTimeout(() => { const w2 = $("ims-item-wrap"); if (w2) w2.scrollTop = st; window.scrollTo(0, py); }, 0); } catch (e) { toast(e.message); render(); } }
 function imsCatDraft(code, o) { const D = window._imsCatDraft = window._imsCatDraft || {}; D[code] = Object.assign(D[code] || {}, o);
   const w = $("ims-cat-wrap"); const st = w ? w.scrollTop : 0, py = window.scrollY; render(); // scroll wahin rakho
   setTimeout(() => { const w2 = $("ims-cat-wrap"); if (w2) w2.scrollTop = st; window.scrollTo(0, py); }, 0); }
@@ -155,7 +159,7 @@ async function imsItemInline(code, o, el) { el.style.outline = "2px solid #F1D9A
 async function imsSfBulk() { const v = $("ims-sf-all").value; if (v === "") return toast("SF likho."); const rows = imsRows(); if (!confirm(rows.length + " items par SF = " + v + " set hoga. Theek?")) return; busy(true, "…"); try { await gsRun("wsImsSet", [rows.map(i => ({ kind: "item", code: i.code, sf: num(v) }))]); rows.forEach(i => i.sf = num(v)); busy(false); toast("✓ " + rows.length + " items"); render(); } catch (e) { busy(false); toast(e.message); } }
 async function imsXlsDownload() {
   busy(true, "Excel…"); try { await loadSheetJS(); } catch (e) { busy(false); return toast(e.message); }
-  const rows = [["Code", "Item", "Category", "Lead days (category)", "90d out (box)", "ADC (box/day)", "SF", "ADC mode (auto/manual)"]].concat((window._IMS || []).slice().sort((a, b) => wsNatCmp(a.cat_name, b.cat_name) || wsNatCmp(a.name, b.name)).map(i => [i.code, i.name, i.cat_name, i.lead ?? "", num(i.out90), i.adc ?? "", i.sf ?? "", i.adc_mode || "auto"]));
+  const rows = [["Code", "Item", "Category", "Lead days (category)", "90d out (box)", "ADC (box/day)", "SF", "ADC mode (auto/manual)", "IMS (y/n)"]].concat((window._IMS || []).slice().sort((a, b) => wsNatCmp(a.cat_name, b.cat_name) || wsNatCmp(a.name, b.name)).map(i => [i.code, i.name, i.cat_name, i.lead ?? "", num(i.out90), i.adc ?? "", i.sf ?? "", i.adc_mode || "auto", i.ims === false ? "n" : "y"]));
   const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = [{ wch: 12 }, { wch: 40 }, { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 12 }]; XLSX.utils.book_append_sheet(wb, ws, "IMS");
   XLSX.writeFile(wb, "ims-adc-sf-" + todayStr() + ".xlsx"); busy(false); toast("Excel download — ADC / SF / mode bhar ke upload karo (Code mat badalna). Lead days Setup table se.");
 }
@@ -164,10 +168,10 @@ async function imsXlsParse(inp) {
   const f = inp.files && inp.files[0]; if (!f) return; busy(true, "Padh raha hoon…"); try { await loadSheetJS(); } catch (e) { busy(false); return toast(e.message); }
   const rd = new FileReader(); rd.onload = e => { try {
     const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" }); const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" });
-    const hdr = (aoa[0] || []).map(x => String(x).toLowerCase()); const ci = hdr.findIndex(h => /^code$/.test(h)), ai = hdr.findIndex(h => /^adc/.test(h)), si = hdr.findIndex(h => /^sf$/.test(h)), mi = hdr.findIndex(h => /mode/.test(h));
+    const hdr = (aoa[0] || []).map(x => String(x).toLowerCase()); const ci = hdr.findIndex(h => /^code$/.test(h)), ai = hdr.findIndex(h => /^adc/.test(h)), si = hdr.findIndex(h => /^sf$/.test(h)), mi = hdr.findIndex(h => /mode/.test(h)), ii = hdr.findIndex(h => /^ims/.test(h));
     if (ci < 0) { busy(false); return toast("Code column nahi mila."); }
     const numOr = v => { const t = String(v ?? "").trim(); return t === "" ? "" : (isNaN(Number(t)) ? "" : Number(t)); };
-    const rows = []; for (const r of aoa.slice(1)) { const code = String(r[ci] || "").trim(); if (!code) continue; const o = { kind: "item", code }; if (ai >= 0 && numOr(r[ai]) !== "") o.adc = numOr(r[ai]); if (si >= 0 && numOr(r[si]) !== "") o.sf = numOr(r[si]); if (mi >= 0 && /manual|auto/i.test(String(r[mi]))) o.adc_mode = /manual/i.test(String(r[mi])) ? "manual" : "auto"; if (Object.keys(o).length > 2) rows.push(o); }
+    const rows = []; for (const r of aoa.slice(1)) { const code = String(r[ci] || "").trim(); if (!code) continue; const o = { kind: "item", code }; if (ai >= 0 && numOr(r[ai]) !== "") o.adc = numOr(r[ai]); if (si >= 0 && numOr(r[si]) !== "") o.sf = numOr(r[si]); if (mi >= 0 && /manual|auto/i.test(String(r[mi]))) o.adc_mode = /manual/i.test(String(r[mi])) ? "manual" : "auto"; if (ii >= 0 && /^(y|n|yes|no)$/i.test(String(r[ii]).trim())) o.ims = /^y/i.test(String(r[ii]).trim()); if (Object.keys(o).length > 2) rows.push(o); }
     window._imsXls = rows; busy(false);
     $("imsx-prev").innerHTML = `<b>${rows.length}</b> items update honge. <button class="btn" onclick="imsXlsSave()">💾 Save</button>`;
   } catch (err) { busy(false); toast("Padh nahi paya: " + err.message); } }; rd.readAsArrayBuffer(f);
