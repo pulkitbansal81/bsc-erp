@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v38 — Supabase (pic share)";
+const SERVER_BUILD = "srv sb-v39 — Supabase (IMS)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -346,7 +346,7 @@ async function requireRole(ctx: Ctx, re: RegExp, what: string) {
   throw new Error(what + " ke liye access nahi");
 }
 // ---- v57: wholesale rights (per-user row, warna role defaults) ----
-const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights"];
+const WS_ALL_TABS = ["dash","masters","sale","po","trips","purchase","sreturn","sorder","pending","payments","stock","expense","cashbook","ledger","cheques","approvals","rights","ims"]; // v102: ims
 const WS_ALL_RIGHTS = ["cat.add","cat.edit","cat.del","wh.add","wh.edit","item.add","item.edit","item.del","party.add","party.edit","party.del","stock.split","item.merge","sale.adjonly"]; // v58.1: granular · v78: stock.split · v83: item.merge · v86: sale.adjonly (sale sirf Stock Adj A/c ko)
 const WS_ADJ_RE = /stock\s*adj/i; // v86: adjustment account party
 function wsHasRight(rights: string[], key: string): boolean { const [k] = key.split("."); return rights.includes(key) || rights.includes(k); } // purana "item" = sab
@@ -355,7 +355,7 @@ function wsRoleDefaults(role: string): { tabs: string[]; rights: string[] } {
   if (isAdminRole(r)) return { tabs: WS_ALL_TABS.slice(), rights: WS_ALL_RIGHTS.slice() };
   if (/(^|[,\s])EA([,\s]|$)/i.test(r)) return { tabs: WS_ALL_TABS.filter((t) => t !== "rights" && t !== "approvals"), rights: WS_ALL_RIGHTS.slice() };
   if (/dispatch/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","masters"], rights: ["party.add"] };
-  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters","sale"], rights: ["item.add","item.edit","cat.add","party.add","stock.split","item.merge","sale.adjonly"] };
+  if (/purchase/i.test(r)) return { tabs: ["dash","po","trips","purchase","stock","masters","sale","ims"], rights: ["item.add","item.edit","cat.add","party.add","stock.split","item.merge","sale.adjonly"] };
   if (/wholesale/i.test(r) && /crm/i.test(r)) return { tabs: ["dash","sale","sreturn","sorder","pending","stock","ledger","cheques","payments","masters"], rights: ["party.add"] };
   return { tabs: [], rights: [] };
 }
@@ -373,6 +373,7 @@ const WS_FN_TAB: Record<string, string> = {
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
   wsCashbook: "cashbook", wsCashbookRange: "cashbook", wsCashOpening: "cashbook",
   wsPartyLedger: "ledger",
+  wsIms: "ims", wsImsSet: "ims", wsImsAdc: "ims", wsImsSnapshot: "ims", // v102
   wsPoCreate: "po", wsPoIssue: "po", wsPoFollowup: "po", wsPoReady: "po", wsPoCancel: "po", wsPoEditItems: "po", wsPoWeight: "po",
   wsTripCreate: "trips", wsTripPrice: "trips", wsTripBook: "trips", wsTripSlips: "trips", wsTripPrint: "trips", wsTripQc: "trips", wsTripProblem: "trips", wsTripClose: "trips", wsTripCancel: "trips", wsTripOtherItems: "trips",
   wsPermsList: "rights", wsPermsSet: "rights",
@@ -1262,6 +1263,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsExpSummary": return [];
     case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": case "wsPhotoPending": return [];
     case "wsPicSend": return { sent: 0, skipped: 0 };
+    case "wsIms": return []; case "wsImsSet": case "wsImsAdc": case "wsImsSnapshot": return { n: 0 };
     case "wsPermsAll": return {};
     case "wsSoInfo": case "wsPoInfo": return null;
   }
@@ -1571,6 +1573,10 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPricesSet": return await wsRpc("ws_items_prices_set", { p_rows: args?.[0] || [], p_by: ur.name });
       // v52: Purchase Orders (FMS step 0–3)
       case "wsPoList": return await wsRpc("ws_po_list", { p_limit: 300 });
+      case "wsIms": return await wsRpc("ws_ims_data", {}); // v102 IMS
+      case "wsImsSet": { if (!isAdminRole(ur.role)) throw new Error("Sirf Admin"); return await wsRpc("ws_ims_set", { p_rows: args?.[0] || [], p_by: ur.name }); }
+      case "wsImsAdc": { if (!isAdminRole(ur.role)) throw new Error("Sirf Admin"); return await wsRpc("ws_ims_adc_auto", { p_days: Number(args?.[0]) || 90, p_apply: !!args?.[1], p_by: ur.name }); }
+      case "wsImsSnapshot": return await wsRpc("ws_ims_snapshot", {});
       case "wsPoCreate": { const v = { ...((args?.[0] || {}) as Record<string, unknown>), created_by: ur.name }; const r = await wsRpc("ws_po_create", { p_v: v, p_items: args?.[1] || [] }); try { await accessLog(ctx.u, ur.name, ur.role, "ws_po_create", S((r as Record<string, unknown>)?.pono), 1, ctx.imp); } catch (_) { /* */ } return r; }
       case "wsPoIssue": return await wsRpc("ws_po_issue", { p_pono: S(args?.[0]), p_lead: Number(args?.[1]), p_by: ur.name });
       case "wsPoFollowup": return await wsRpc("ws_po_followup", { p_pono: S(args?.[0]), p_note: S(args?.[1]), p_next: S(args?.[2]) || null, p_by: ur.name });
@@ -1669,6 +1675,12 @@ Deno.serve(async (req) => {
     if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
     if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
     try { const items = await zivaStock(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 8); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+    catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+  }
+  if (req.method === "GET" && url.searchParams.get("fn") === "imssnap") { // v102: nightly IMS snapshot (backup workflow se)
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try { const r = await wsRpc("ws_ims_snapshot", {}); return new Response(JSON.stringify({ ok: true, r }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
     catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
   }
   if (req.method === "GET" && url.searchParams.get("fn") === "zitems") { // v96.2: Ziva catalog

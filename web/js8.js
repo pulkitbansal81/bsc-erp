@@ -1,0 +1,175 @@
+/* ===== js8.js — IMS (Inventory Management) · v102 =====
+   Rahul Jain / BCoach "Ultimate IMS" concept wholesale module par:
+   Max Level = ADC × Lead days (category) × Safety Factor · Available% = (Closing − SO reserved + PO transit) ÷ Max
+   Bands: 🔴 <33 · 🟡 33–66 · 🟢 66–100 · 🟣 >100 · ⚪ setup baaki. Nightly snapshot → 15-din trend strip → SF review.
+   Reorder → supplier-wise PO (existing PO module). Sab READ-ONLY except: lead/supplier/ADC/SF edits (Admin), Create PO. */
+window._IMS_BUILD = "IMS v1";
+window._imsTab = window._imsTab || "dash";
+const IMS_B = { red: ["🔴", "Critical (<33%)", "#FDE2E2"], yellow: ["🟡", "Reorder (33–66%)", "#FFF3BF"], green: ["🟢", "Healthy (66–100%)", "#E3F6E5"], purple: ["🟣", "Overstock (>100%)", "#EBE3F7"], none: ["⚪", "Setup baaki", "#F1F3F6"] };
+
+async function imsLoad(force) {
+  if (window._IMS && !force) return window._IMS;
+  busy(true, "IMS data…");
+  try { window._IMS = (await gsRun("wsIms", [])) || []; } catch (e) { toast(e.message); window._IMS = window._IMS || []; }
+  try { const k = "ims_snap_" + todayStr(); if (!localStorage.getItem(k)) { await gsRun("wsImsSnapshot", []); localStorage.setItem(k, "1"); } } catch (e) { /* cron bhi hai */ }
+  busy(false); return window._IMS;
+}
+function imsMax(i) { return (num(i.adc) > 0 && num(i.lead) > 0 && num(i.sf) > 0) ? num(i.adc) * num(i.lead) * num(i.sf) : 0; }
+function imsAvailQty(i) { return num(i.closing) - num(i.reserved) + (window._imsNoTransit ? 0 : num(i.transit)); }
+function imsPct(i) { const m = imsMax(i); return m > 0 ? imsAvailQty(i) / m * 100 : null; }
+function imsBand(i) { const p = imsPct(i); if (p === null) return "none"; return p < 33 ? "red" : p < 66 ? "yellow" : p <= 100 ? "green" : "purple"; }
+function imsDaysLeft(i) { return num(i.adc) > 0 ? Math.max(0, Math.floor((num(i.closing) - num(i.reserved)) / num(i.adc))) : null; }
+function imsRows() {
+  const L = window._IMS || []; const q = String(window._imsQ || "").trim().toLowerCase(), cat = window._imsCat || "", band = window._imsBand || "";
+  return L.filter(i => (!cat || i.cat === cat) && (!q || (i.name + " " + i.code).toLowerCase().includes(q)) && (!band || imsBand(i) === band));
+}
+function imsStrip(i) { const s = String(i.strip || ""); if (!s) return '<span class="muted" style="font-size:.7rem">—</span>'; const col = { r: "#E5484D", y: "#E6B800", g: "#2E9E4F", p: "#8E5BD1", n: "#C9CED6" }; return `<span title="Last ${s.length} din (purana → aaj)" style="display:inline-flex;gap:1px">${s.split("").map(c => `<i style="display:inline-block;width:6px;height:12px;border-radius:1px;background:${col[c] || "#C9CED6"}"></i>`).join("")}</span>`; }
+function imsCatOpts2(sel) { const m = {}; (window._IMS || []).forEach(i => { m[i.cat] = i.cat_name; }); return Object.keys(m).sort((a, b) => wsNatCmp(m[a], m[b])).map(c => `<option value="${c}" ${sel === c ? "selected" : ""}>${esc(m[c])}</option>`).join(""); }
+
+function wsIms() {
+  if (!window._IMS) { imsLoad().then(() => render()); return `<div class="card muted">IMS data load ho raha hai…</div>`; }
+  const t = window._imsTab;
+  const tabs = [["dash", "📊 Dashboard"], ["sf", "🎛 SF Review"], ["reorder", "🛒 Reorder → PO"], ["setup", "⚙️ Setup"]];
+  return `<div class="card" style="padding:.5rem .7rem;display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">${tabs.map(x => `<button class="btn small ${t === x[0] ? "" : "ghost"}" onclick="window._imsTab='${x[0]}';render()">${x[1]}</button>`).join("")}
+  <span style="margin-left:auto" class="muted" style="font-size:.75rem">${window._IMS_BUILD}</span> <button class="btn small ghost" title="Reload" onclick="imsLoad(true).then(()=>render())">⟳</button></div>
+  ${t === "dash" ? imsDash() : t === "sf" ? imsSfReview() : t === "reorder" ? imsReorder() : imsSetup()}`;
+}
+
+/* ---------- Dashboard ---------- */
+function imsDash() {
+  const all = (window._IMS || []); const cnt = { red: 0, yellow: 0, green: 0, purple: 0, none: 0 }; all.forEach(i => cnt[imsBand(i)]++);
+  const rows = imsRows().slice().sort((a, b) => { const pa = imsPct(a), pb = imsPct(b); if (pa === null && pb === null) return wsNatCmp(a.name, b.name); if (pa === null) return 1; if (pb === null) return -1; return pa - pb; });
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.5rem;margin-top:.6rem">
+  ${Object.keys(IMS_B).map(b => `<div class="card click" style="padding:.6rem .8rem;background:${IMS_B[b][2]};${window._imsBand === b ? "outline:2px solid var(--brand)" : ""}" onclick="window._imsBand=window._imsBand==='${b}'?'':'${b}';render()"><div style="font-size:1.4rem;font-weight:800">${cnt[b]}</div><div style="font-size:.78rem">${IMS_B[b][0]} ${IMS_B[b][1]}</div></div>`).join("")}
+  <div class="card" style="padding:.6rem .8rem"><div style="font-size:1.4rem;font-weight:800">${all.length}</div><div style="font-size:.78rem">Total SKUs</div></div></div>
+  <div class="card" style="margin-top:.6rem"><div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+  <select onchange="window._imsCat=this.value;render()" style="max-width:240px"><option value="">— Sab categories —</option>${imsCatOpts2(window._imsCat || "")}</select>
+  <input id="ims-q" placeholder="Item search…" value="${esc(window._imsQ || "")}" oninput="window._imsQ=this.value;window._refocusId=this.id;render()" style="max-width:220px">
+  <label class="rad" style="margin:0"><input type="checkbox" ${window._imsNoTransit ? "checked" : ""} onchange="window._imsNoTransit=this.checked;render()" style="width:auto"> Transit mat gino</label>
+  <span class="muted" style="font-size:.75rem;margin-left:auto">Avail% = (Closing − SO reserved ${window._imsNoTransit ? "" : "+ PO transit"}) ÷ Max · Max = ADC × Lead × SF</span></div>
+  <div class="tbl-wrap" style="max-height:70vh;overflow:auto;margin-top:.5rem"><table><thead style="position:sticky;top:0;z-index:2"><tr><th></th><th>Item</th><th>Category</th><th class="r">Closing</th><th class="r" title="Open Sales Orders">Resv</th><th class="r" title="Open PO qty">Transit</th><th class="r">Max</th><th class="r">Avail%</th><th class="r" title="(Closing − Resv) ÷ ADC">Days left</th><th class="r">30d out</th><th class="r">ADC</th><th class="r">Lead</th><th class="r">SF</th><th>15-din</th></tr></thead>
+  <tbody>${rows.map(i => { const b = imsBand(i), p = imsPct(i), m = imsMax(i), dl = imsDaysLeft(i); return `<tr class="click" style="background:${IMS_B[b][2]}" onclick="imsItemView('${i.code}')"><td>${IMS_B[b][0]}</td><td><b>${esc(i.name)}</b>${i.ponos ? ` <span class="muted" style="font-size:.7rem">PO: ${esc(i.ponos)}</span>` : ""}</td><td class="muted">${esc(i.cat_name)}</td><td class="r">${qn(i.closing)}</td><td class="r muted">${num(i.reserved) ? qn(i.reserved) : ""}</td><td class="r">${num(i.transit) ? qn(i.transit) : ""}</td><td class="r">${m ? qn(m) : "—"}</td><td class="r"><b>${p === null ? "—" : Math.round(p) + "%"}</b></td><td class="r" style="${dl !== null && dl <= num(i.lead) ? "color:var(--bad);font-weight:700" : ""}">${dl === null ? "—" : dl}</td><td class="r">${qn(i.out30)}</td><td class="r">${i.adc == null ? "—" : qn(i.adc)}</td><td class="r">${i.lead == null ? "—" : qn(i.lead)}</td><td class="r">${i.sf == null ? "—" : qn(i.sf)}</td><td>${imsStrip(i)}</td></tr>`; }).join("") || `<tr><td colspan="14" class="muted">Koi item nahi.</td></tr>`}</tbody></table></div></div>`;
+}
+function imsItemView(code) {
+  const i = (window._IMS || []).find(x => x.code === code); if (!i) return; const b = imsBand(i), p = imsPct(i), m = imsMax(i);
+  openModal(i.name, `<div class="muted">${esc(i.cat_name)} · ${IMS_B[b][0]} ${IMS_B[b][1]}</div>
+  <div class="tbl-wrap" style="margin-top:.5rem"><table>
+  <tr><td>Closing (box)</td><td class="r"><b>${qn(i.closing)}</b></td></tr><tr><td>SO reserved (open)</td><td class="r">${qn(i.reserved)}</td></tr><tr><td>PO transit ${i.ponos ? "(" + esc(i.ponos) + ")" : ""}</td><td class="r">${qn(i.transit)}</td></tr>
+  <tr><td>Max level = ADC ${i.adc == null ? "?" : qn(i.adc)} × Lead ${i.lead == null ? "?" : qn(i.lead)} × SF ${i.sf == null ? "?" : qn(i.sf)}</td><td class="r"><b>${m ? qn(m) : "—"}</b></td></tr>
+  <tr><td>Available %</td><td class="r"><b>${p === null ? "—" : Math.round(p) + "%"}</b></td></tr><tr><td>Out 30 din / 90 din</td><td class="r">${qn(i.out30)} / ${qn(i.out90)}</td></tr>
+  <tr><td>Days left</td><td class="r">${imsDaysLeft(i) ?? "—"}</td></tr><tr><td>Red days (15) / Purple days (30)</td><td class="r">${i.red15} / ${i.purple30}</td></tr><tr><td>Trend</td><td class="r">${imsStrip(i)}</td></tr></table></div>
+  ${isAdmin() ? `<div class="form-grid" style="margin-top:.6rem"><div><label>ADC (box/din)</label><input type="number" step="any" id="imsv-adc" value="${i.adc == null ? "" : i.adc}"></div><div><label>SF</label><input type="number" step="any" id="imsv-sf" value="${i.sf == null ? "" : i.sf}"></div>
+  <div><label>ADC mode</label><select id="imsv-mode"><option value="auto" ${i.adc_mode !== "manual" ? "selected" : ""}>auto (ADC auto-calc badal sakta hai)</option><option value="manual" ${i.adc_mode === "manual" ? "selected" : ""}>manual (lock)</option></select></div></div>
+  <div style="margin-top:.6rem"><button class="btn" onclick="imsSaveItem('${code}')">💾 Save</button> <button class="btn ghost" onclick="closeModal();window._wsTab='stock';window._wsCat='';window._wsStItem='${code}';render()">📒 Item ledger</button></div>` : ""}`);
+}
+async function imsSaveItem(code) {
+  const o = { kind: "item", code, adc: $("imsv-adc").value === "" ? null : num($("imsv-adc").value), sf: $("imsv-sf").value === "" ? null : num($("imsv-sf").value), adc_mode: $("imsv-mode").value };
+  busy(true, "…"); try { await gsRun("wsImsSet", [[o]]); const i = (window._IMS || []).find(x => x.code === code); if (i) Object.assign(i, { adc: o.adc, sf: o.sf, adc_mode: o.adc_mode }); busy(false); closeModal(); toast("Saved ✓"); render(); } catch (e) { busy(false); toast(e.message); }
+}
+
+/* ---------- SF Review (15-din baithak) ---------- */
+function imsSfReview() {
+  const L = (window._IMS || []).filter(i => imsMax(i) > 0);
+  const up = L.filter(i => num(i.red15) >= 8 && num(i.out30) > 0).sort((a, b) => b.red15 - a.red15 || b.out30 - a.out30);
+  const down = L.filter(i => num(i.days30) >= 20 && num(i.purple30) >= num(i.days30) && num(i.purple30) >= 20).sort((a, b) => (imsPct(b) || 0) - (imsPct(a) || 0));
+  const nodata = (window._IMS || []).some(i => String(i.strip || "").length >= 15) ? "" : `<div class="muted" style="font-size:.8rem;margin-top:.4rem">ℹ Trend ke liye roz raat snapshot banta hai — 15 din baad ye list poori tarah kaam karegi (abhi ${Math.max(0, ...(window._IMS || []).map(i => String(i.strip || "").length))} din ka data).</div>`;
+  const row = (i, why) => `<tr style="background:${IMS_B[imsBand(i)][2]}"><td><b>${esc(i.name)}</b><div class="muted" style="font-size:.72rem">${esc(i.cat_name)} · ${why}</div></td><td class="r">${qn(i.closing)}</td><td class="r">${qn(imsMax(i))}</td><td class="r">${Math.round(imsPct(i))}%</td><td class="r">${qn(i.out30)}</td><td>${imsStrip(i)}</td><td class="r">${isAdmin() ? `<input type="number" step="0.5" value="${i.sf == null ? "" : i.sf}" style="width:64px;text-align:right;padding:.2rem .3rem" onchange="imsSfInline('${i.code}',this)">` : qn(i.sf)}</td><td class="r muted">${i.adc == null ? "—" : qn(i.adc)} × ${i.lead == null ? "—" : qn(i.lead)}</td></tr>`;
+  const tbl = (rows, why) => `<div class="tbl-wrap"><table><tr><th>Item</th><th class="r">Closing</th><th class="r">Max</th><th class="r">Avail%</th><th class="r">30d out</th><th>15-din</th><th class="r">SF ✎</th><th class="r">ADC × Lead</th></tr>${rows.map(i => row(i, why(i))).join("") || `<tr><td colspan="8" class="muted">Abhi koi nahi.</td></tr>`}</table></div>`;
+  return `<div class="card" style="margin-top:.6rem"><div class="section-h"><h3>⬆ SF badhao? — baar-baar RED, phir bhi bik raha hai (${up.length})</h3><div class="ln"></div></div>
+  <div class="muted" style="font-size:.78rem">Rule: last 15 din mein ≥8 din red + 30 din mein sale > 0. SF badhao → Max badhega → reorder zyada. ${nodata}</div>${tbl(up, i => i.red15 + "/15 din red")}</div>
+  <div class="card" style="margin-top:.6rem"><div class="section-h"><h3>⬇ SF ghatao? — lagataar PURPLE (${down.length})</h3><div class="ln"></div></div>
+  <div class="muted" style="font-size:.78rem">Rule: last 30 din har din overstock. SF ghatao → Max ghatega → reorder kam (0 nahi hota — ADC se bikri ka hisaab rehta hai).</div>${tbl(down, i => i.purple30 + "/" + i.days30 + " din purple")}</div>`;
+}
+async function imsSfInline(code, el) {
+  el.style.background = "#FFFBE6"; try { await gsRun("wsImsSet", [[{ kind: "item", code, sf: el.value === "" ? null : num(el.value) }]]); const i = (window._IMS || []).find(x => x.code === code); if (i) i.sf = el.value === "" ? null : num(el.value); el.style.background = "#E8F7EC"; setTimeout(() => render(), 600); } catch (e) { el.style.background = "#FDE2E2"; toast(e.message); }
+}
+
+/* ---------- Reorder → PO ---------- */
+function imsSuggest(i) { const m = imsMax(i); return m > 0 ? Math.max(0, Math.ceil(m - (num(i.closing) - num(i.reserved)) - num(i.transit))) : 0; }
+function imsReorder() {
+  window._imsRo = window._imsRo || {}; const R = window._imsRo;
+  const L = imsRows().filter(i => imsMax(i) > 0 && (window._imsRoAll || imsSuggest(i) > 0));
+  const bySup = {}; L.forEach(i => { const k = i.supplier || ""; (bySup[k] = bySup[k] || []).push(i); });
+  const supName = c => c ? ((wsParties().find(p => p.code === c) || {}).name || c) : "⚠ Supplier set nahi (Setup → category)";
+  const sel = Object.keys(R).filter(c => R[c] && R[c].on && num(R[c].qty) > 0);
+  return `<div class="card" style="margin-top:.6rem"><div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+  <select onchange="window._imsCat=this.value;render()" style="max-width:240px"><option value="">— Sab categories —</option>${imsCatOpts2(window._imsCat || "")}</select>
+  <label class="rad" style="margin:0"><input type="checkbox" ${window._imsRoAll ? "checked" : ""} onchange="window._imsRoAll=this.checked;render()" style="width:auto"> Sab items dikhao (suggested 0 bhi)</label>
+  <span class="muted" style="font-size:.75rem">Suggested = Max − (Closing − Resv) − Transit</span>
+  <span style="margin-left:auto"><button class="btn" ${sel.length ? "" : "disabled"} onclick="imsCreatePOs()">📋 Create PO (${sel.length} items)</button></span></div>
+  ${Object.keys(bySup).sort((a, b) => wsNatCmp(supName(a), supName(b))).map(sup => { const items = bySup[sup].sort((a, b) => wsNatCmp(a.cat_name, b.cat_name) || wsNatCmp(a.name, b.name)); const n = items.filter(i => R[i.code] && R[i.code].on).length;
+    return `<div class="section-h" style="margin-top:.8rem"><h3>🏭 ${esc(supName(sup))} <span class="muted" style="font-size:.78rem">(${items.length} items${n ? " · " + n + " tick" : ""})</span></h3><div class="ln"></div>${sup ? `<button class="btn small ghost" onclick="imsRoTickAll(${JSON.stringify(items.map(i => i.code)).replace(/"/g, "&quot;")},${!n})">${n ? "✖ Untick" : "✓ Sab tick"}</button>` : ""}</div>
+    <div class="tbl-wrap"><table><tr><th></th><th>Item</th><th>Category</th><th class="r">Closing</th><th class="r">Resv</th><th class="r">Transit</th><th class="r">Max</th><th class="r">Avail%</th><th class="r">Suggested</th><th class="r">Order qty (box)</th></tr>
+    ${items.map(i => { const r = R[i.code] || {}; const sg = imsSuggest(i); return `<tr style="background:${IMS_B[imsBand(i)][2]}"><td>${sup ? `<input type="checkbox" ${r.on ? "checked" : ""} onchange="imsRoTick('${i.code}',this.checked,${sg})" style="width:auto">` : ""}</td><td><b>${esc(i.name)}</b>${i.ponos ? ` <span class="muted" style="font-size:.7rem">PO: ${esc(i.ponos)}</span>` : ""}</td><td class="muted">${esc(i.cat_name)}</td><td class="r">${qn(i.closing)}</td><td class="r muted">${num(i.reserved) ? qn(i.reserved) : ""}</td><td class="r">${num(i.transit) ? qn(i.transit) : ""}</td><td class="r">${qn(imsMax(i))}</td><td class="r">${Math.round(imsPct(i))}%</td><td class="r"><b>${sg}</b></td><td class="r">${sup ? `<input type="number" step="1" min="0" value="${r.qty != null ? r.qty : sg}" style="width:80px;text-align:right;padding:.2rem .3rem" onchange="imsRoQty('${i.code}',this.value)">` : ""}</td></tr>`; }).join("")}</table></div>`; }).join("") || `<div class="muted" style="margin-top:.6rem">Koi reorder suggestion nahi${(window._IMS || []).some(i => imsMax(i) > 0) ? "" : " — pehle Setup mein ADC / Lead / SF bharo"}.</div>`}</div>`;
+}
+function imsRoTick(code, on, sg) { const R = window._imsRo; R[code] = Object.assign(R[code] || { qty: sg }, { on }); render(); }
+function imsRoQty(code, v) { const R = window._imsRo; R[code] = Object.assign(R[code] || {}, { qty: num(v), on: num(v) > 0 ? true : (R[code] || {}).on }); render(); }
+function imsRoTickAll(codes, on) { const R = window._imsRo; codes.forEach(c => { const i = (window._IMS || []).find(x => x.code === c); R[c] = Object.assign(R[c] || { qty: imsSuggest(i) }, { on }); }); render(); }
+async function imsCreatePOs() {
+  const R = window._imsRo || {}; const L = window._IMS || [];
+  const picked = L.filter(i => R[i.code] && R[i.code].on && num(R[i.code].qty) > 0 && i.supplier);
+  if (!picked.length) return toast("Kuch tick karo (supplier set hona chahiye).");
+  const bySup = {}; picked.forEach(i => { (bySup[i.supplier] = bySup[i.supplier] || []).push(i); });
+  const sups = Object.keys(bySup); const supName = c => (wsParties().find(p => p.code === c) || {}).name || c;
+  if (!confirm(sups.length + " PO banenge:\n" + sups.map(s => "• " + supName(s) + " — " + bySup[s].length + " items").join("\n") + "\n\nPO module mein 'Issue PO pending' mein aayenge. Theek?")) return;
+  busy(true, "PO ban rahe hain…"); const made = [];
+  try {
+    for (const s of sups) {
+      const items = bySup[s].map(i => ({ item_code: i.code, qty: num(R[i.code].qty), unit: "Box" }));
+      const r = await gsRun("wsPoCreate", [{ party_code: s, podate: todayStr(), self_notes: "IMS reorder " + todayStr(), supplier_notes: "" }, items]);
+      made.push(r && r.pono ? r.pono : "PO"); bySup[s].forEach(i => { delete R[i.code]; });
+    }
+    busy(false); toast("✓ PO: " + made.join(", ")); window._PO = null; await imsLoad(true); render();
+  } catch (e) { busy(false); toast(e.message + (made.length ? " · bane: " + made.join(", ") : "")); await imsLoad(true); render(); }
+}
+
+/* ---------- Setup ---------- */
+function imsSetup() {
+  const L = window._IMS || []; const adm = isAdmin();
+  const cats = {}; L.forEach(i => { if (!cats[i.cat]) cats[i.cat] = { code: i.cat, name: i.cat_name, lead: i.lead, supplier: i.supplier, n: 0, set: 0 }; cats[i.cat].n++; if (imsMax(i) > 0) cats[i.cat].set++; });
+  const allCats = wsCats().filter(c => !cats[c.code]);
+  const sups = wsParties().slice().sort((a, b) => wsNatCmp(a.name, b.name));
+  const rows = imsRows();
+  return `<div class="card" style="margin-top:.6rem"><div class="section-h"><h3>Formula</h3><div class="ln"></div></div>
+  <div style="font-size:.9rem"><b>Max Level = ADC × Lead days × SF</b> · ADC = avg daily consumption (box/din) · Lead = indent se maal aane tak (category/supplier-wise) · SF = safety factor (owner ka knob)</div></div>
+  <div class="card" style="margin-top:.6rem"><div class="section-h"><h3>1. Categories — Lead days + Supplier (${Object.keys(cats).length})</h3><div class="ln"></div></div>
+  <div class="tbl-wrap" style="max-height:50vh;overflow:auto"><table><tr><th>Category</th><th class="r">Items</th><th class="r">Setup done</th><th class="r">Lead days</th><th>Supplier (PO party)</th><th>IMS</th></tr>
+  ${Object.values(cats).sort((a, b) => wsNatCmp(a.name, b.name)).map(c => `<tr><td><b>${esc(c.name)}</b></td><td class="r">${c.n}</td><td class="r ${c.set === c.n ? "" : "muted"}">${c.set}/${c.n}</td><td class="r">${adm ? `<input type="number" step="1" value="${c.lead == null ? "" : c.lead}" style="width:64px;text-align:right;padding:.2rem .3rem" onchange="imsCatSet('${c.code}',{lead_days:this.value===''?null:num(this.value)},this)">` : (c.lead ?? "—")}</td><td>${adm ? `<select style="padding:.2rem .3rem;font-size:.82rem;max-width:220px" onchange="imsCatSet('${c.code}',{supplier_code:this.value},this)"><option value="">— chuno —</option>${sups.map(p => `<option value="${p.code}" ${c.supplier === p.code ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : esc((sups.find(p => p.code === c.supplier) || {}).name || "—")}</td><td>${adm ? `<input type="checkbox" checked title="Untick = is category ko IMS se bahar" onchange="imsCatSet('${c.code}',{ims:this.checked},this)" style="width:auto">` : "✓"}</td></tr>`).join("")}
+  ${allCats.length ? `<tr><td colspan="6" class="muted" style="font-size:.78rem">IMS se bahar: ${allCats.map(c => `${esc(c.name)} ${adm ? `<button class="btn small ghost" style="padding:0 .3rem" onclick="imsCatSet('${c.code}',{ims:true},this)">+ shamil</button>` : ""}`).join(" · ")}</td></tr>` : ""}</table></div></div>
+  <div class="card" style="margin-top:.6rem"><div class="section-h"><h3>2. Items — ADC + SF</h3><div class="ln"></div>${adm ? `<button class="btn small ghost" onclick="imsXlsDownload()">⬇ Excel</button> <button class="btn small ghost" onclick="imsXlsUpload()">⬆ Excel</button> <button class="btn small dark" onclick="imsAdcAuto()">⟳ ADC auto (90 din)</button>` : ""}</div>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-bottom:.4rem"><select onchange="window._imsCat=this.value;render()" style="max-width:240px"><option value="">— Sab categories —</option>${imsCatOpts2(window._imsCat || "")}</select><input id="ims-q2" placeholder="Item search…" value="${esc(window._imsQ || "")}" oninput="window._imsQ=this.value;window._refocusId=this.id;render()" style="max-width:220px">
+  ${adm ? `<span class="muted" style="font-size:.75rem">SF sab ko ek saath: </span><input type="number" step="0.5" id="ims-sf-all" placeholder="e.g. 4.5" style="width:70px"> <button class="btn small ghost" onclick="imsSfBulk()">Apply (filter wale ${rows.length})</button>` : ""}</div>
+  <div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table><thead style="position:sticky;top:0;z-index:2"><tr><th>Item</th><th>Category</th><th class="r">90d out</th><th class="r">ADC</th><th>Mode</th><th class="r">SF</th><th class="r">Lead</th><th class="r">Max</th></tr></thead>
+  <tbody>${rows.map(i => `<tr><td><b>${esc(i.name)}</b></td><td class="muted">${esc(i.cat_name)}</td><td class="r muted">${qn(i.out90)}</td><td class="r">${adm ? `<input type="number" step="any" value="${i.adc == null ? "" : i.adc}" style="width:70px;text-align:right;padding:.2rem .3rem" onchange="imsItemInline('${i.code}',{adc:this.value===''?null:num(this.value)},this)">` : (i.adc ?? "—")}</td><td>${adm ? `<select style="padding:.15rem .3rem;font-size:.78rem" onchange="imsItemInline('${i.code}',{adc_mode:this.value},this)"><option value="auto" ${i.adc_mode !== "manual" ? "selected" : ""}>auto</option><option value="manual" ${i.adc_mode === "manual" ? "selected" : ""}>manual</option></select>` : esc(i.adc_mode)}</td><td class="r">${adm ? `<input type="number" step="0.5" value="${i.sf == null ? "" : i.sf}" style="width:60px;text-align:right;padding:.2rem .3rem" onchange="imsItemInline('${i.code}',{sf:this.value===''?null:num(this.value)},this)">` : (i.sf ?? "—")}</td><td class="r muted">${i.lead ?? "—"}</td><td class="r"><b>${imsMax(i) ? qn(imsMax(i)) : "—"}</b></td></tr>`).join("")}</tbody></table></div></div>`;
+}
+async function imsCatSet(code, o, el) { el.style.outline = "2px solid #F1D9A0"; try { await gsRun("wsImsSet", [[Object.assign({ kind: "cat", code }, o)]]); (window._IMS || []).forEach(i => { if (i.cat === code) { if ("lead_days" in o) i.lead = o.lead_days; if ("supplier_code" in o) i.supplier = o.supplier_code; } }); el.style.outline = "2px solid #7BC67E"; if ("ims" in o) await imsLoad(true); setTimeout(() => render(), 300); } catch (e) { el.style.outline = "2px solid var(--bad)"; toast(e.message); } }
+async function imsItemInline(code, o, el) { el.style.outline = "2px solid #F1D9A0"; try { await gsRun("wsImsSet", [[Object.assign({ kind: "item", code }, o)]]); const i = (window._IMS || []).find(x => x.code === code); if (i) Object.assign(i, o); el.style.outline = "2px solid #7BC67E"; setTimeout(() => { el.style.outline = ""; render(); }, 500); } catch (e) { el.style.outline = "2px solid var(--bad)"; toast(e.message); } }
+async function imsSfBulk() { const v = $("ims-sf-all").value; if (v === "") return toast("SF likho."); const rows = imsRows(); if (!confirm(rows.length + " items par SF = " + v + " set hoga. Theek?")) return; busy(true, "…"); try { await gsRun("wsImsSet", [rows.map(i => ({ kind: "item", code: i.code, sf: num(v) }))]); rows.forEach(i => i.sf = num(v)); busy(false); toast("✓ " + rows.length + " items"); render(); } catch (e) { busy(false); toast(e.message); } }
+async function imsXlsDownload() {
+  busy(true, "Excel…"); try { await loadSheetJS(); } catch (e) { busy(false); return toast(e.message); }
+  const rows = [["Code", "Item", "Category", "Lead days (category)", "90d out (box)", "ADC (box/day)", "SF", "ADC mode (auto/manual)"]].concat((window._IMS || []).slice().sort((a, b) => wsNatCmp(a.cat_name, b.cat_name) || wsNatCmp(a.name, b.name)).map(i => [i.code, i.name, i.cat_name, i.lead ?? "", num(i.out90), i.adc ?? "", i.sf ?? "", i.adc_mode || "auto"]));
+  const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = [{ wch: 12 }, { wch: 40 }, { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 12 }]; XLSX.utils.book_append_sheet(wb, ws, "IMS");
+  XLSX.writeFile(wb, "ims-adc-sf-" + todayStr() + ".xlsx"); busy(false); toast("Excel download — ADC / SF / mode bhar ke upload karo (Code mat badalna). Lead days Setup table se.");
+}
+function imsXlsUpload() { openModal("⬆ IMS Excel", `<div class="muted" style="font-size:.8rem">"⬇ Excel" wali file mein <b>ADC</b>, <b>SF</b>, <b>ADC mode</b> bharo. Khaali cell = nahi badlega. Code se match.</div><input type="file" id="imsx-file" accept=".xlsx,.xls,.csv" style="margin-top:.6rem" onchange="imsXlsParse(this)"><div id="imsx-prev" style="margin-top:.6rem"></div>`); }
+async function imsXlsParse(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return; busy(true, "Padh raha hoon…"); try { await loadSheetJS(); } catch (e) { busy(false); return toast(e.message); }
+  const rd = new FileReader(); rd.onload = e => { try {
+    const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" }); const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" });
+    const hdr = (aoa[0] || []).map(x => String(x).toLowerCase()); const ci = hdr.findIndex(h => /^code$/.test(h)), ai = hdr.findIndex(h => /^adc/.test(h)), si = hdr.findIndex(h => /^sf$/.test(h)), mi = hdr.findIndex(h => /mode/.test(h));
+    if (ci < 0) { busy(false); return toast("Code column nahi mila."); }
+    const numOr = v => { const t = String(v ?? "").trim(); return t === "" ? "" : (isNaN(Number(t)) ? "" : Number(t)); };
+    const rows = []; for (const r of aoa.slice(1)) { const code = String(r[ci] || "").trim(); if (!code) continue; const o = { kind: "item", code }; if (ai >= 0 && numOr(r[ai]) !== "") o.adc = numOr(r[ai]); if (si >= 0 && numOr(r[si]) !== "") o.sf = numOr(r[si]); if (mi >= 0 && /manual|auto/i.test(String(r[mi]))) o.adc_mode = /manual/i.test(String(r[mi])) ? "manual" : "auto"; if (Object.keys(o).length > 2) rows.push(o); }
+    window._imsXls = rows; busy(false);
+    $("imsx-prev").innerHTML = `<b>${rows.length}</b> items update honge. <button class="btn" onclick="imsXlsSave()">💾 Save</button>`;
+  } catch (err) { busy(false); toast("Padh nahi paya: " + err.message); } }; rd.readAsArrayBuffer(f);
+}
+async function imsXlsSave() { const rows = window._imsXls || []; if (!rows.length) return; busy(true, "Saving…"); try { const r = await gsRun("wsImsSet", [rows]); busy(false); closeModal(); toast("✓ " + r.n + " items"); await imsLoad(true); render(); } catch (e) { busy(false); toast(e.message); } }
+async function imsAdcAuto() {
+  busy(true, "ADC calc (90 din)…"); let r; try { r = await gsRun("wsImsAdc", [90, false]); } catch (e) { busy(false); return toast(e.message); } busy(false);
+  const rows = (r.rows || []).filter(x => x.mode !== "manual");
+  openModal("⟳ ADC auto — preview (" + r.days + " din)", `<div class="muted" style="font-size:.8rem">ADC = (SALE − SRETURN box, last ${r.days} din) ÷ ${r.days}. <b>manual</b> mode wale items skip. ERP mein sale data jitne din ka hai utna hi ginega — isliye 3 mahine ka data hone par hi apply karo.</div>
+  <div class="tbl-wrap" style="max-height:55vh;overflow:auto;margin-top:.5rem"><table><tr><th>Item</th><th class="r">Purana ADC</th><th class="r">Naya ADC</th></tr>${rows.slice(0, 400).map(x => `<tr><td>${esc(x.name)}</td><td class="r muted">${x.old ?? "—"}</td><td class="r"><b>${x.new}</b></td></tr>`).join("")}${rows.length > 400 ? `<tr><td colspan="3" class="muted">… +${rows.length - 400}</td></tr>` : ""}</table></div>
+  <div style="margin-top:.6rem"><button class="btn" onclick="imsAdcApply()">✓ Apply (${rows.length} items)</button> <button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function imsAdcApply() { busy(true, "Applying…"); try { const r = await gsRun("wsImsAdc", [90, true]); busy(false); closeModal(); toast("✓ ADC updated: " + r.n + " items"); await imsLoad(true); render(); } catch (e) { busy(false); toast(e.message); } }
