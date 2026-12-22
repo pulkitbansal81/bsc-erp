@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
-        with: { version: 2.56.1 }  # pinned — "latest" resolve GitHub API rate-limit se fail hota tha
+        with: { version: 3.7.0 }  # pinned — "latest" resolve GitHub API rate-limit se fail hota tha
       - run: supabase link --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} -p "$SUPABASE_DB_PASSWORD"
       - run: supabase db push --remote --yes -p "$SUPABASE_DB_PASSWORD"
       - run: supabase functions deploy api --no-verify-jwt --yes --remote=${{ secrets.SUPABASE_PROJECT_REF }}
