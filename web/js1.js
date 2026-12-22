@@ -1965,6 +1965,12 @@ if(!cur){ // item hata/badla ya estimate cancel → stock wapas
 } else if(num(cur.Qty)!==num(o.Qty)){ await updateFields("StockOut", o, {Qty:num(cur.Qty)}); notes.push(o.ItemName+": "+num(o.Qty)+" → "+num(cur.Qty)); }
 }
 return notes; }
+function aeAddRow(){ // v101: edit mein naya item (RowID "NEW-n" → save par append)
+const box=$("ae-items"); if(!box) return; const rid="NEW-"+Date.now().toString(36);
+const d=document.createElement("div"); d.className="item-row";
+d.innerHTML=`<input placeholder="Item dhoondo…" data-it="${rid}" data-f="ItemName" list="ae-dl" autocomplete="off" style="background:#FFF8E6" oninput="aeItemType(this)" onchange="aeItemPick(this)"><input type="hidden" data-it="${rid}" data-f="WsCode" value="">
+<input type="number" placeholder="Qty" data-it="${rid}" data-f="Qty"><input type="number" placeholder="Price" data-it="${rid}" data-f="Price"><input value="" readonly style="background:#F4F7FB" placeholder="new"><span></span>`;
+box.appendChild(d); const f=d.querySelector('input'); if(f) f.focus(); }
 function aeItemType(inp){ const q=inp.value.trim(); const dl=$("ae-dl"); if(!dl) return; if(!window._wsLite){ wsLiteLoad().then(()=>aeItemType(inp)); return; } if(q.length<2){ dl.innerHTML=""; return; }
 const hits=itmSearch(q, window._wsLite||[], x=>x.name, x=>x.code, 10); dl.innerHTML=hits.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]">${esc(x.cat_name||x.cat||"")}</option>`).join(""); }
 function aeItemPick(inp){ const hid=inp.parentNode.querySelector('input[data-f="WsCode"]'); const v=inp.value.trim(); const m=v.match(/\[([A-Z0-9-]+)\]\s*$/i);
@@ -1983,12 +1989,12 @@ openModal("Edit "+id+(isAdmin()?" (Admin)":" (Manager)"), `
 <div class="full"><label>Payment terms</label><input id="ae-terms" value="${esc(e.PaymentTerms)}"></div>
 <div class="full"><label>Terms detail</label><input id="ae-termsd" value="${esc(e.TermsDetail)}"></div>
 </div>
-<div class="section-h"><h3>Items</h3><div class="ln"></div></div>
-${itemsOf(id).map(i=>`<div class="item-row">
+<div class="section-h"><h3>Items</h3><div class="ln"></div><button class="btn small ghost" type="button" onclick="aeAddRow()">＋ Add item</button></div>
+<div id="ae-items">${itemsOf(id).map(i=>`<div class="item-row">
 <input value="${esc(i.ItemName)}" data-it="${i.RowID}" data-f="ItemName" list="ae-dl" autocomplete="off" title="Item Master se chuno — type karte hi suggestions" style="${i.WsCode?'background:#F3FBF6':'background:#FFF8E6'}" oninput="aeItemType(this)" onchange="aeItemPick(this)"><input type="hidden" data-it="${i.RowID}" data-f="WsCode" value="${esc(i.WsCode||'')}">
 <input type="number" value="${num(i.Qty)}" data-it="${i.RowID}" data-f="Qty">
 <input type="number" value="${num(i.Price)}" data-it="${i.RowID}" data-f="Price">
-<input value="${money(i.Amount)}" readonly style="background:#F4F7FB"><span></span></div>`).join("")}<datalist id="ae-dl"></datalist>
+<input value="${money(i.Amount)}" readonly style="background:#F4F7FB"><span></span></div>`).join("")}</div><datalist id="ae-dl"></datalist>
 <div style="margin-top:1rem"><button class="btn" onclick="saveAdminEdit('${id}')">Save changes</button></div>`);
 }
 async function saveAdminEdit(id){
@@ -1999,10 +2005,11 @@ try{
 const inputs=[...document.querySelectorAll("#modal [data-it]")];
 const byRow={};
 inputs.forEach(inp=>{ (byRow[inp.dataset.it]=byRow[inp.dataset.it]||{})[inp.dataset.f]=inp.value; });
-let itemsTotal=0; const itChanges=[];
+let itemsTotal=0; const itChanges=[], newRows=[];
 for(const rid in byRow){
-const it=DB.EstimateItems.find(x=>x.RowID===rid);
-const q=num(byRow[rid].Qty), p=num(byRow[rid].Price), nm=byRow[rid].ItemName, wsc=String(byRow[rid].WsCode||"");
+const q=num(byRow[rid].Qty), p=num(byRow[rid].Price), nm=String(byRow[rid].ItemName||"").trim(), wsc=String(byRow[rid].WsCode||"");
+if(/^NEW-/.test(rid)){ if(!nm || q<=0) continue; const amt0=q*p; itemsTotal+=amt0; newRows.push({RowID:"", EstimateID:id, ItemName:nm, Qty:q, Price:p, Amount:amt0, Src:"", Unit:"Box", WsCode:wsc, _tmp:rid}); continue; } // v101
+const it=DB.EstimateItems.find(x=>x.RowID===rid); if(!it) continue;
 const amt=q*p; itemsTotal+=amt;
 if(nm!==it.ItemName||q!==num(it.Qty)||p!==num(it.Price)||wsc!==String(it.WsCode||"")) itChanges.push([it,{ItemName:nm, Qty:q, Price:p, Amount:amt, WsCode:wsc}]); // v100: item badla to code bhi
 }
@@ -2010,10 +2017,11 @@ const cart=num($("ae-cart").value), unl=num($("ae-unl").value), disc=num($("ae-d
 const grand=itemsTotal+cart+unl-disc;
 // v48: pehle wholesale SO update (Sale Challan ban chuka ho to yahin ruk jata hai — retail mein kuch nahi badalta)
 if(e.Type!=="Return"){
-const soItems=itemsOf(id).map(i=>({item_code:String((byRow[i.RowID]||{}).WsCode||i.WsCode||""), qty:num((byRow[i.RowID]||{}).Qty), unit:i.Unit||"Box", retail_price:num((byRow[i.RowID]||{}).Price)})).filter(x=>x.item_code && x.qty>0); // v100: badla hua code
-if(soItems.length || itemsOf(id).some(i=>i.WsCode)) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||e.Address||"",delivery_phone:e.DeliveryPhone||e.Phone||"",delivery_type:(/pick|self/i.test(e.DeliveryType||"")?"Self Pickup":/hold/i.test(e.DeliveryType||"")?"Hold":"Delivery")}, soItems]);
+const soItems=itemsOf(id).map(i=>({item_code:String((byRow[i.RowID]||{}).WsCode||i.WsCode||""), qty:num((byRow[i.RowID]||{}).Qty), unit:i.Unit||"Box", retail_price:num((byRow[i.RowID]||{}).Price)})).concat(newRows.map(n=>({item_code:n.WsCode, qty:n.Qty, unit:"Box", retail_price:n.Price}))).filter(x=>x.item_code && x.qty>0); // v100: badla hua code · v101: naye items
+if(soItems.length || itemsOf(id).some(i=>i.WsCode) || newRows.length) await gsRun("estWsSo",[id,{customer_name:e.CustomerName,customer_phone:e.Phone,retail_discount:disc,notes:"Retail estimate "+id+(e.Notes?" · "+e.Notes:""),delivery_address:e.DeliveryAddress||e.Address||"",delivery_phone:e.DeliveryPhone||e.Phone||"",delivery_type:(/pick|self/i.test(e.DeliveryType||"")?"Self Pickup":/hold/i.test(e.DeliveryType||"")?"Hold":"Delivery")}, soItems]);
 }
 for(const [it,ch] of itChanges) await updateFields("EstimateItems", it, ch);
+for(const n of newRows){ delete n._tmp; n.RowID=nextId("EstimateItems","RowID","IT",5); await appendRow("EstimateItems", n); } // v101 (appendRow DB mein push karta hai → agla id sahi)
 let stkNotes=[]; try{ stkNotes=await estStockReconcile(id, "edit", Object.keys(byRow).map(rid=>({ItemName:byRow[rid].ItemName, Qty:num(byRow[rid].Qty)}))); }catch(se){ toast("Retail stock sync fail: "+se.message); } // v100.1
 await updateFields("Estimates", e, {Cartage:cart, Unloading:unl, Discount:disc, ItemsTotal:itemsTotal, GrandTotal:grand,
 SendLabor:$("ae-labor").value, PaymentTerms:$("ae-terms").value, TermsDetail:$("ae-termsd").value,
