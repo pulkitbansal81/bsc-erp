@@ -4261,11 +4261,11 @@ function anInsight(lines){ lines=lines.filter(Boolean); if(!lines.length) return
 function vAnalysis(){
 if(!canAnalysis()) return `<div class="card empty">This module is for Manager / Admin.</div>`;
 const a=anState(); const r=anRange();
-const TYPES=[["sales","📈 Sales Analysis"],["expense","💸 Expense Analysis"],["collection","💰 Collection Analysis"],["salesmen","🧑‍💼 Salesman Performance"],["items","📦 Top Items"],["aging","⏳ Outstanding Aging"],["dispatch","🚚 Dispatch Performance"]]; // v40
+const TYPES=[["sales","📈 Sales Analysis"],["expense","💸 Expense Analysis"],["collection","💰 Collection Analysis"],["salesmen","🧑‍💼 Salesman Performance"],["items","📦 Top Items"],["aging","⏳ Outstanding Aging"],["dispatch","🚚 Dispatch Performance"],["cashpay","💵 Cash vs Credit customers"]]; // v40 · v106 cashpay
 const brLabel = isAdmin() ? (a.br==="all"?"All branches":a.br==="__none"?"HO":a.br) : (USER.Branch||"All");
 let body="";
 try{
-body = a.type==="sales"?anSales(r) : a.type==="expense"?anExpense(r) : a.type==="collection"?anCollection(r) : a.type==="salesmen"?anSalesmen(r) : a.type==="items"?anItems(r) : a.type==="dispatch"?anDispatch(r) : anAging(r); // v40
+body = a.type==="sales"?anSales(r) : a.type==="expense"?anExpense(r) : a.type==="collection"?anCollection(r) : a.type==="salesmen"?anSalesmen(r) : a.type==="items"?anItems(r) : a.type==="dispatch"?anDispatch(r) : a.type==="cashpay"?anCashPay(r) : anAging(r); // v40 · v106
 }catch(err){ body=`<div class="card" style="border-left:4px solid var(--bad)">⚠ ${esc(err.message)}</div>`; }
 return `
 <div class="toolbar" style="gap:.5rem">
@@ -4412,6 +4412,50 @@ ${X.length?`<tr style="background:var(--navy);color:#fff"><td colspan=2><b>TOTAL
 </table></div>`);
 }
 /* ---------------- C) COLLECTION ---------------- */
+/* v106: Cash vs Credit — "cash" = estimate ka paisa (kisi bhi mode: cash/GPay/NEFT/cheque) usi din ya agle N din mein clear.
+   Rule A (ledger): estimate ke din + N par customer ka balance ≤ tolerance (opening + sab estimates − sab payments + customer-return expenses).
+   Rule B (estimate): is estimate se linked payments + [date−7, date+N] ki payments ≥ GrandTotal − tolerance (jab purana balance khada ho).
+   Koi bhi ek sahi → CASH. */
+function anAddDays(d,n){ const x=new Date(d+"T00:00:00"); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); }
+function anCashPay(r){
+const a=anState(); const N=a.cpN==null?1:num(a.cpN), tol=a.cpTol==null?100:num(a.cpTol);
+const E=anEst(r).filter(e=>e.Type!=="Return" && e.CustomerID);
+// per-customer ledger events (sorted) — ek baar
+const ev={}; const push=(cid,d,amt)=>{ if(!cid) return; (ev[cid]=ev[cid]||[]).push([String(d||"").slice(0,10),amt]); };
+const custs={}; (DB.Customers||[]).forEach(c=>{ custs[c.CustomerID]=c; if(num(c.OpeningBalance)) push(c.CustomerID,"0000-00-00",num(c.OpeningBalance)); });
+const byName={}; (DB.Customers||[]).forEach(c=>{ const nm=String(c.Name||"").trim().toLowerCase(); if(nm) (byName[nm]=byName[nm]||[]).push(c.CustomerID); });
+(DB.Estimates||[]).forEach(e=>{ if(e.Status==="Cancelled") return; push(e.CustomerID, e.Date, e.Type==="Return"?-num(e.GrandTotal):num(e.GrandTotal)); });
+(DB.Payments||[]).forEach(p=>{ if(p.Source==="Rebate" && p.CashStatus!=="Approved") return; push(p.CustomerID, p.Date, -num(p.Amount)); });
+(DB.Expenses||[]).forEach(x=>{ if(x.Category!=="Customer Return") return; (byName[String(x.CategoryDetail||"").trim().toLowerCase()]||[]).forEach(id=>push(id, x.Date, num(x.Amount))); });
+Object.values(ev).forEach(l=>l.sort((x,y)=>x[0].localeCompare(y[0])));
+const balAt=(cid,d)=>{ let b=0; for(const [dd,amt] of (ev[cid]||[])){ if(dd>d) break; b+=amt; } return b; };
+const payWin=(cid,estId,from,to)=>(DB.Payments||[]).filter(p=>p.CustomerID===cid && !(p.Source==="Rebate" && p.CashStatus!=="Approved") && (p.EstimateID===estId || (String(p.Date).slice(0,10)>=from && String(p.Date).slice(0,10)<=to))).reduce((s,p)=>s+num(p.Amount),0);
+const clearDate=(cid,d)=>{ let b=0, last=null; for(const [dd,amt] of (ev[cid]||[])){ b+=amt; if(dd>=d && b<=tol){ last=dd; break; } } return last; };
+const rows=E.map(e=>{ const d=String(e.Date).slice(0,10), dN=anAddDays(d,N); const gt=num(e.GrandTotal);
+const A=balAt(e.CustomerID,dN)<=tol, B=payWin(e.CustomerID,e.EstimateID,anAddDays(d,-7),dN)>=gt-tol; const cash=A||B;
+let days=null; if(!cash){ const cd=clearDate(e.CustomerID,d); if(cd) days=Math.round((new Date(cd)-new Date(d))/86400000); }
+return {e, d, gt, cash, days, how:cash?(A?"ledger clear":"payment match"):""}; });
+const C=rows.filter(x=>x.cash), K=rows.filter(x=>!x.cash);
+const sum=l=>l.reduce((s,x)=>s+x.gt,0); const cAmt=sum(C), kAmt=sum(K), tot=cAmt+kAmt;
+const uniq=l=>new Set(l.map(x=>x.e.CustomerID)).size;
+// monthly
+const mo={}; rows.forEach(x=>{ const m=x.d.slice(0,7); const o=mo[m]=mo[m]||{cn:0,ca:0,kn:0,ka:0}; if(x.cash){o.cn++;o.ca+=x.gt;} else {o.kn++;o.ka+=x.gt;} });
+// customer-wise
+const cu={}; rows.forEach(x=>{ const o=cu[x.e.CustomerID]=cu[x.e.CustomerID]||{id:x.e.CustomerID,name:x.e.CustomerName||(custs[x.e.CustomerID]||{}).Name||x.e.CustomerID,n:0,cn:0,ca:0,ka:0,days:[]}; o.n++; if(x.cash){o.cn++;o.ca+=x.gt;} else {o.ka+=x.gt; if(x.days!=null) o.days.push(x.days);} });
+const sortK=a.cpSort||"ca"; const cl=Object.values(cu).sort((p,q)=> sortK==="ka"? q.ka-p.ka : sortK==="n"? q.n-p.n : sortK==="name"? p.name.localeCompare(q.name) : q.ca-p.ca);
+const kCleared=K.filter(x=>x.days!=null), avgDays=kCleared.length? Math.round(kCleared.reduce((s,x)=>s+x.days,0)/kCleared.length) : null;
+const card=(v,l,sub)=>`<div class="card" style="padding:.6rem .8rem"><div style="font-size:1.25rem;font-weight:800">${v}</div><div style="font-size:.78rem">${l}</div>${sub?`<div class="muted" style="font-size:.7rem">${sub}</div>`:""}</div>`;
+return `<div class="card" style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;font-size:.85rem"><b>Rule:</b> paisa (cash/GPay/NEFT/cheque — koi bhi) estimate ke din se
+<select style="width:auto;padding:.2rem .4rem" onchange="anSet('cpN',this.value)">${[0,1,2,3,7].map(n=>`<option value="${n}" ${N===n?'selected':''}>${n===0?"usi din":"+"+n+" din"}</option>`).join("")}</select> tak clear ·
+tolerance ₹ <input type="number" value="${tol}" style="width:80px;padding:.2rem .4rem" onchange="anSet('cpTol',this.value)"> <span class="muted" style="font-size:.75rem">(itna bacha ho to bhi "clear" maano)</span></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.5rem;margin-top:.6rem">
+${card(C.length+" / "+rows.length,"💵 Cash estimates",tot?Math.round(cAmt/tot*100)+"% value":"")}${card(money(cAmt),"Cash value","")}${card(uniq(C),"Cash customers","alag-alag")}${card(K.length,"📒 Credit estimates",tot?Math.round(kAmt/tot*100)+"% value":"")}${card(money(kAmt),"Credit value","")}${card(uniq(K),"Credit customers","")}${card(avgDays==null?"—":avgDays+" din","Credit clear hone mein avg",kCleared.length+" cleared · "+(K.length-kCleared.length)+" abhi baaki")}</div>
+${Object.keys(mo).length>1?`<div class="card" style="margin-top:.6rem"><div class="section-h"><h3>Month-wise</h3><div class="ln"></div></div><table><tr><th>Month</th><th class="r">Cash (n)</th><th class="r">Cash ₹</th><th class="r">Credit (n)</th><th class="r">Credit ₹</th><th class="r">Cash %</th></tr>${Object.keys(mo).sort().map(m=>{const o=mo[m]; const t=o.ca+o.ka; return `<tr><td>${m}</td><td class="r">${o.cn}</td><td class="r">${money(o.ca)}</td><td class="r">${o.kn}</td><td class="r">${money(o.ka)}</td><td class="r"><b>${t?Math.round(o.ca/t*100):0}%</b></td></tr>`;}).join("")}</table></div>`:""}
+<div class="card" style="margin-top:.6rem"><div class="section-h"><h3>Customer-wise (${cl.length})</h3><div class="ln"></div><select style="width:auto;padding:.2rem .4rem;font-size:.82rem" onchange="anSet('cpSort',this.value)">${[["ca","Cash ₹ high→low"],["ka","Credit ₹ high→low"],["n","Estimates zyada"],["name","Naam A–Z"]].map(x=>`<option value="${x[0]}" ${sortK===x[0]?'selected':''}>${x[1]}</option>`).join("")}</select></div>
+<div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table><thead style="position:sticky;top:0;z-index:2"><tr><th>#</th><th>Customer</th><th class="r">Estimates</th><th class="r">Cash (n)</th><th class="r">Cash ₹</th><th class="r">Credit ₹</th><th class="r">Cash %</th><th class="r" title="Credit estimates clear hone mein avg din">Avg din</th></tr></thead><tbody>
+${cl.map((o,ix)=>{ const t=o.ca+o.ka; const av=o.days.length?Math.round(o.days.reduce((s,x)=>s+x,0)/o.days.length):null; return `<tr class="click" onclick="openLedger('${o.id}')"><td class="muted">${ix+1}</td><td><b>${esc(o.name)}</b></td><td class="r">${o.n}</td><td class="r">${o.cn}</td><td class="r"><b>${money(o.ca)}</b></td><td class="r">${money(o.ka)}</td><td class="r" style="${t&&o.ca/t>=.8?'color:var(--ok);font-weight:700':''}">${t?Math.round(o.ca/t*100):0}%</td><td class="r muted">${av==null?"":av}</td></tr>`; }).join("")||'<tr><td colspan="8" class="muted">Is range mein koi estimate nahi.</td></tr>'}</tbody></table></div></div>
+<details class="card" style="margin-top:.6rem"><summary style="cursor:pointer">Estimate-wise detail (${rows.length})</summary><div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table><tr><th>Date</th><th>Estimate</th><th>Customer</th><th class="r">Amount</th><th>Type</th><th>Kaise</th></tr>${rows.sort((p,q)=>q.d.localeCompare(p.d)).map(x=>`<tr><td>${esc(fmtDate(x.d))}</td><td><a href="#" onclick="event.preventDefault();openEstimate('${x.e.EstimateID}')">${esc(x.e.EstimateID)}</a></td><td>${esc(x.e.CustomerName)}</td><td class="r">${money(x.gt)}</td><td>${x.cash?'<span class="pill" style="background:#E3F6E5">💵 Cash</span>':'<span class="pill p-gray">📒 Credit'+(x.days!=null?' · '+x.days+'d':' · baaki')+'</span>'}</td><td class="muted">${x.how}</td></tr>`).join("")}</table></div></details>`;
+}
 function anCollection(r){
 const P=anPay(r); const tot=P.reduce((s,p)=>s+num(p.Amount),0);
 const reb=P.filter(p=>p.Source==="Rebate"); const rebAmt=reb.reduce((s,p)=>s+num(p.Amount),0);
@@ -4944,7 +4988,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v102.2 — IMS setup batch save";
+window._BUILD = "BUILD v106 — retail Analysis: Cash vs Credit customers";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
