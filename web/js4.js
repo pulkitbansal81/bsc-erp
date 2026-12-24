@@ -280,7 +280,7 @@ busy(true,"…"); try{ await gsRun("wsPhotoPendingSet",[ix,code]); window._wsPho
 function wsPhotoCell(i, canE){
 const img=i.photo_url?`<img src="${esc(i.photo_url)}" loading="lazy" title="${esc(i.name)}" style="width:34px;height:34px;object-fit:cover;border-radius:4px;border:1px solid var(--line);vertical-align:middle;cursor:zoom-in" onclick="wsPhotoView('${i.code}')">`:"";
 return img+(canE?` <button class="btn small ghost" style="padding:.1rem .35rem" title="${i.photo_url?'Photo badlo':'Photo lagao'}" onclick="wsPhotoPick('${i.code}')">📷</button>`:""); }
-function wsPhotoView(code){ const i=wsItemByCode(code); if(!i||!i.photo_url) return; openModal(i.name, `<div style="text-align:center"><img src="${esc(i.photo_url)}" style="max-width:100%;max-height:70vh;border-radius:8px"><div class="muted" style="margin-top:.4rem">${esc(wsCatName(i.category_code))}${i.finish?" · "+esc(i.finish):""}${i.sqft_per_box?" · "+qn(i.sqft_per_box)+" sqft/box":""}</div>${wsRight("item.edit")?`<div style="margin-top:.6rem"><button class="btn small ghost" onclick="closeModal();wsPhotoPick('${code}')">📷 Change</button> <button class="btn small danger ghost" onclick="wsPhotoRemove('${code}')">✖ Remove</button></div>`:""}</div>`); }
+function wsPhotoView(code){ const i=wsItemByCode(code); if(!i||!i.photo_url) return; openModal(i.name, `<div style="text-align:center"><img src="${esc(i.photo_url)}" style="max-width:100%;max-height:70vh;border-radius:8px"><div class="muted" style="margin-top:.4rem">${esc(wsCatName(i.category_code))}${i.finish?" · "+esc(i.finish):""}${i.sqft_per_box?" · "+qn(i.sqft_per_box)+" sqft/box":""}</div><div style="margin-top:.6rem"><button class="btn small dark" onclick="closeModal();wsPicShare(['${code}'])">📤 Share photo</button> ${wsRight("item.edit")?`<button class="btn small ghost" onclick="closeModal();wsPhotoPick('${code}')">📷 Change</button> <button class="btn small danger ghost" onclick="wsPhotoRemove('${code}')">✖ Remove</button>`:""}</div></div>`); }
 function wsPhotoPick(code){ let inp=$("ws-photo-file"); if(!inp){ inp=document.createElement("input"); inp.type="file"; inp.id="ws-photo-file"; inp.accept="image/*"; inp.style.display="none"; document.body.appendChild(inp); }
 inp.value=""; inp.onchange=async()=>{ const f=inp.files&&inp.files[0]; if(!f) return; busy(true,"Photo compress + upload…"); try{ const du=await wsImgCompress(f); const r=await gsRun("wsItemPhoto",[code,du]); const it=wsItemByCode(code); if(it) it.photo_url=r.url; busy(false); toast("Photo ✓"); closeModal(); render(); }catch(e){ busy(false); toast(e.message); } }; inp.click(); }
 async function wsPhotoRemove(code){ if(!confirm("Photo hatani hai?")) return; busy(true,"…"); try{ await gsRun("wsItemPhoto",[code,""]); const it=wsItemByCode(code); if(it) it.photo_url=null; busy(false); closeModal(); render(); }catch(e){ busy(false); toast(e.message); } }
@@ -877,7 +877,9 @@ ${catRows||'<tr><td colspan="4" class="muted">Pehle Masters mein categories bana
 </table></div></div>`;
 }
 /* ===== v98: share item photos (naam ke saath) on WhatsApp ===== */
-function wsPicBtn(i){ return i.photo_url? `<button class="btn small ghost" style="padding:.1rem .4rem" title="Photo share (naam ke saath)" onclick="event.stopPropagation();wsPicShare(['${i.code}'])">📷</button>` : ""; }
+function wsPicBtn(i){ // v108: thumbnail hi dikhao (click → bada + share); photo nahi → blank box (item.edit wale ke liye 📷 upload)
+if(i.photo_url) return `<img src="${esc(i.photo_url)}" loading="lazy" title="${esc(i.name)} — click: bada / share" style="width:44px;height:44px;object-fit:cover;border-radius:5px;border:1px solid var(--line);display:block;cursor:zoom-in" onclick="event.stopPropagation();wsPhotoView('${i.code}')">`;
+return `<div title="${wsRight("item.edit")?"Photo lagao":"Photo nahi"}" style="width:44px;height:44px;border-radius:5px;border:1px dashed var(--line);background:#F6F8FB;display:flex;align-items:center;justify-content:center;color:#B8C0CC;font-size:.9rem;${wsRight("item.edit")?"cursor:pointer":""}" onclick="event.stopPropagation();${wsRight("item.edit")?`wsPhotoPick('${i.code}')`:""}">${wsRight("item.edit")?"📷":""}</div>`; }
 async function wsPicStamp(it){ // photo + neeche naam ki patti → JPEG File
 const url=it.photo_url; const im=await new Promise((res,rej)=>{ const x=new Image(); x.crossOrigin="anonymous"; x.onload=()=>res(x); x.onerror=()=>rej(new Error("Photo load nahi hui: "+it.name)); x.src=url; });
 const W=Math.min(1000, im.naturalWidth||1000), sc=W/(im.naturalWidth||W), H=Math.round((im.naturalHeight||W)*sc), band=Math.round(W*0.11);
@@ -1546,5 +1548,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v46 — purane vouchers on demand";
+window._WS_BUILD="WS v47 — stock thumbnails";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
