@@ -929,7 +929,7 @@ if(!items.length){ return toast("Filter ke baad koi item nahi — options badlo.
 busy(true,"PDF ban raha hai…"); try{ await loadJsPDF(); }catch(e){ busy(false); return toast(e.message); }
 try{
 const { jsPDF }=window.jspdf; const doc=new jsPDF({unit:"mm",format:"a4"}); const W=210, M=10, cols=3, gap=4, cw=(W-2*M-gap*(cols-1))/cols, ih=cw, rh=ih+14; let x=M, y=22, col=0, page=1;
-const title=wsCatName(cat)+(withQty?" — Stock":" — Catalog"), sub="Bansal Sales Corporation · "+fmtDate(todayStr());
+const title=wsCatName(cat)+(withQty?" — Stock":" — Catalog"), sub=fmtDate(todayStr()); // v111.1: company name header se hataya
 const head=()=>{ doc.setFillColor(11,29,51); doc.rect(0,0,W,16,"F"); doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(13); doc.text(title,M,10); doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.text(sub,W-M,10,{align:"right"}); doc.setTextColor(0,0,0); };
 head();
 const loadImg=u=>new Promise(r=>{ const im=new Image(); im.crossOrigin="anonymous"; im.onload=()=>r(im); im.onerror=()=>r(null); im.src=u; });
@@ -1588,5 +1588,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v49 — category catalog PDF";
+window._WS_BUILD="WS v49.1 — catalog PDF header";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
