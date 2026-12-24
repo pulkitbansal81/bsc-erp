@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v41 — Supabase (analytics)";
+const SERVER_BUILD = "srv sb-v42 — Supabase (voucher fetch on demand)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -374,6 +374,7 @@ const WS_FN_TAB: Record<string, string> = {
   wsGpayReport: "payments", wsCashbook: "cashbook", wsCashbookRange: "cashbook", wsCashOpening: "cashbook",
   wsPartyLedger: "ledger",
   wsAnalytics: "analytics", // v105 (Admin)
+  wsVoucherGet: "ledger", wsVouchersRange: "ledger", // v107 (ledger tab sabke paas; data = same vouchers)
   wsIms: "ims", wsImsSet: "ims", wsImsAdc: "ims", wsImsSnapshot: "ims", // v102
   wsPoCreate: "po", wsPoIssue: "po", wsPoFollowup: "po", wsPoReady: "po", wsPoCancel: "po", wsPoEditItems: "po", wsPoWeight: "po",
   wsTripCreate: "trips", wsTripPrice: "trips", wsTripBook: "trips", wsTripSlips: "trips", wsTripPrint: "trips", wsTripQc: "trips", wsTripProblem: "trips", wsTripClose: "trips", wsTripCancel: "trips", wsTripOtherItems: "trips",
@@ -1265,6 +1266,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": case "wsPhotoPending": return [];
     case "wsPicSend": return { sent: 0, skipped: 0 };
     case "wsGpayReport": return [];
+    case "wsVoucherGet": return null; case "wsVouchersRange": return [];
     case "wsAnalytics": return { dealers: [], lines: [], months: [], dow: [], by_user: [], dormant: [], receipts_in: 0, payments_out: 0, outstanding: 0 };
     case "wsIms": return []; case "wsImsSet": case "wsImsAdc": case "wsImsSnapshot": return { n: 0 };
     case "wsPermsAll": return {};
@@ -1607,6 +1609,8 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsListAdd": return await wsRpc("ws_list_add", { p_kind: S(args?.[0]), p_name: S(args?.[1]), p_by: ur.name });
       case "wsExpSummary": return await wsRpc("ws_exp_summary", { p_from: S(args?.[0]), p_to: S(args?.[1]), p_cat: S(args?.[2]) });
       case "wsItemLedger": return await wsRpc("ws_item_ledger", { p_item: S(args?.[0]) });
+      case "wsVoucherGet": return await wsRpc("ws_voucher_get", { p_vno: S(args?.[0]) }); // v107: cache mein na ho to
+      case "wsVouchersRange": return await wsRpc("ws_vouchers_range", { p_from: S(args?.[0]), p_to: S(args?.[1]), p_vtype: S(args?.[2]) || null });
       case "wsPicSend": return await wsPicSend((args?.[0] as string[]) || [], S(args?.[1]), ur); // v98
       case "wsPartyLedger": return await wsRpc("ws_party_ledger", { p_party: S(args?.[0]) });
       case "wsLedgerMark": return await wsRpc("ws_ledger_mark", { p_party: S(args?.[0]), p_ref: S(args?.[1]), p_on: !!args?.[2], p_by: ur.name }); // v73 green tick

@@ -29,6 +29,16 @@ function wsItems(){ return ((WS&&WS.items)||[]).filter(i=>i.status!=="Inactive")
 function wsParties(t){ return ((WS&&WS.parties)||[]).filter(p=>p.status!=="Inactive" && (!t || p.ptype===t)); }
 function wsWhs(){ return (WS&&WS.whs)||[]; }
 function wsVouchers(t){ return ((WS&&WS.vouchers)||[]).filter(v=>!t || v.vtype===t); }
+/* v107: client cache = last 400 vouchers hi. Purana voucher cache mein na ho to server se la kar merge. */
+function wsVMerge(list){ if(!WS) return; WS.vouchers=WS.vouchers||[]; const by=new Map(WS.vouchers.map(v=>[v.vno,v])); (list||[]).forEach(v=>{ if(!v||!v.vno) return; const o=by.get(v.vno); if(o) Object.assign(o,v); else { WS.vouchers.push(v); by.set(v.vno,v); } }); }
+async function wsVEnsure(vno){ let v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(v) return v; busy(true,"Voucher…"); try{ v=await gsRun("wsVoucherGet",[vno]); if(v) wsVMerge([v]); }catch(e){ toast(e.message); } busy(false); return v||null; }
+window._wsRangeLoaded=window._wsRangeLoaded||{}; // key → {from,to}
+function wsEnsureRange(key, vtype){ const F=window[key]; if(!F||!WS) return;
+const L=window._wsRangeLoaded[key]; if(L && L.from<=F.from && L.to>=F.to) return; // pehle la chuke
+const oldest=((WS.vouchers||[]).map(v=>String(v.vdate).slice(0,10)).filter(Boolean).sort()[0])||todayStr();
+if(F.from>oldest) return; // cache (last 400) is range ko cover karta hai
+const k=key+F.from+F.to; if(window._wsRangeBusy===k) return; window._wsRangeBusy=k;
+gsRun("wsVouchersRange",[F.from, F.to, vtype||""]).then(l=>{ wsVMerge(l); window._wsRangeLoaded[key]={from:F.from,to:F.to}; window._wsRangeBusy=""; render(); }).catch(e=>{ window._wsRangeBusy=""; toast(e.message); }); }
 function wsItemByCode(c){ return ((WS&&WS.items)||[]).find(i=>i.code===c); }
 function wsPartyByCode(c){ return ((WS&&WS.parties)||[]).find(p=>p.code===c); }
 function wsWhName(c){ const w=wsWhs().find(x=>x.code===c); return w?w.name:c; }
@@ -362,6 +372,7 @@ window._wsRows=[];
 function wsVoucherSection(T){
 const label=T==="PURCHASE"?"Purchase Voucher":T==="SALE"?"Sale Voucher":"Sale Return";
 const FK= T==="SRETURN"?"_wsSRF" : T==="PURCHASE"?"_wsPVF" : "";
+if(FK) wsEnsureRange(FK, T); // v107
 const list=(FK? wsVouchers(T).filter(v=>wsInRange(v,FK)) : wsVouchers(T)).slice(0,120);
 return `<div class="card"><div class="section-h"><h3>＋ ${label}</h3><div class="ln"></div><button class="btn" onclick="wsOpenVoucher('${T}')">＋ New ${label}</button></div>
 ${T==="SALE"?'<div class="muted">Price party ke price-list (P1/P2) se apne aap aayega — badla bhi ja sakta hai.</div>':T==="PURCHASE"?'<div class="muted">Purchase mein price nahi poochha jaata — sirf qty, warehouse aur batch. Opening stock ke liye bhi yahi use karo (party: koi bhi supplier, notes mein "Opening" likho) ya Stock tab se Opening entry.</div>':''}
@@ -555,7 +566,7 @@ try{ await gsRun("wsCancel",[vno]); busy(false); toast("Cancelled"); wsReload();
 catch(e){ busy(false); toast(e.message); }
 }
 function wsViewVoucher(vno){
-const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v) return;
+const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v){ wsVEnsure(vno).then(x=>{ if(x) wsViewVoucher(vno); else toast(vno+" nahi mila"); }); return; } // v107
 openModal(v.vno+" — "+v.vtype, `
 <div class="rowline"><span>Party</span><b>${esc(v.party_name)}</b></div>
 <div class="rowline"><span>Date</span><b>${fmtDate(v.vdate)}</b></div>
@@ -604,6 +615,7 @@ return `<div class="toolbar" style="flex-wrap:wrap"><button class="btn small gho
 }
 function wsInRange(v,key){ const F=window[key]||(window[key]={from:todayStr(),to:todayStr()}); const d=String(v.vdate).slice(0,10); return d>=F.from && d<=F.to; }
 function wsSalePage(){
+wsEnsureRange("_wsSaleF","SALE"); // v107
 const list=wsVouchers("SALE");
 if(window._wsS.mode==="edit") return wsSaleForm();
 if(!list.length) return `<div class="card empty">Abhi koi Sale voucher nahi.<br><br><button class="btn" onclick="wsSaleEditStart(null);render()">＋ ADD — pehla Sale Voucher</button></div>`;
@@ -745,7 +757,7 @@ const lines=(v.items||[]).map(i=>`${i.item_name} - ${num(i.qty)} ${i.unit||"Box"
 return `We have got following order from you. Please Note:\n\n${lines}\n\nPls verify.\nThanks`;
 }
 async function wsSoCopyMsg(vno){
-const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v) return;
+const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v){ wsVEnsure(vno).then(x=>{ if(x) wsSoCopyMsg(vno); }); return; }
 const txt=wsSoMsgText(v); let ok=false; try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){}
 if(ok) toast("Message copy ho gaya ✓ — WhatsApp par paste karo");
 const p=wsPartyByCode(v.party_code)||{}; const ph=String(v.customer_phone||p.phone||"").replace(/\D/g,""); const wa=ph? "https://wa.me/"+(ph.length===10?"91"+ph:ph)+"?text="+encodeURIComponent(txt) : "https://wa.me/?text="+encodeURIComponent(txt);
@@ -757,7 +769,7 @@ busy(true,"…"); try{ await gsRun("wsSoTag",[vno, tag]); const v=((WS&&WS.vouch
 }
 
 function wsHoldToSale(vno){
-const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v) return;
+const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v){ wsVEnsure(vno).then(x=>{ if(x) wsHoldToSale(vno); }); return; }
 window._wsTab="sale"; wsSaleEditStart(v, {hold:v.vno});
 render();
 }
@@ -765,7 +777,7 @@ render();
 /* ============================ DISPATCH ============================ */
 function wsAutoPersons(){ try{ return (DB.AutoPersons||[]).filter(a=>a&&a.Name).map(a=>({name:a.Name, phone:a.DriverNumber||a.Phone||""})); }catch(e){ return []; } }
 function wsDispatchModal(vno){
-const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v) return;
+const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v){ wsVEnsure(vno).then(x=>{ if(x) wsDispatchModal(vno); }); return; }
 const autos=wsAutoPersons();
 openModal("🚚 Update Dispatch — "+vno, `
 <div class="rowline"><span>Dealer</span><b>${esc(v.party_name)}</b></div>
@@ -795,6 +807,7 @@ saveDone("wsd");
 function wsPending(){
 const F=window._wsPendF=window._wsPendF||{from:"2000-01-01",to:"2099-12-31"};
 const fs=window._wsDispF||"pending"; // pending | partial | full | all
+wsEnsureRange("_wsPendF","SALE"); // v107
 let list=wsVouchers("SALE").filter(v=>v.status==="Active" && wsInRange(v,"_wsPendF"));
 if(fs==="pending") list=list.filter(v=>!v.dispatch_status || v.dispatch_status==="");
 else if(fs==="partial") list=list.filter(v=>v.dispatch_status==="Partially Dispatched");
@@ -1473,6 +1486,7 @@ try{ await gsRun("wsPayCancel",[pno]); busy(false); toast(pno+" cancelled ✓");
 catch(e){ busy(false); toast(e.message); }
 }
 function wsPrintVoucher(vno){
+if(!((WS&&WS.vouchers)||[]).some(x=>x.vno===vno)){ wsVEnsure(vno).then(x=>{ if(x) wsPrintVoucher(vno); }); return; } // v107
 const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno)||{};
 const retail=!!v.src_est; // v48: retail-origin → 3 options, default customer rate
 const opt=(val,label,chk)=>`<label style="display:flex;align-items:center;gap:.5rem;padding:.5rem;border:1px solid var(--line);border-radius:8px;margin-bottom:.4rem;cursor:pointer;text-transform:none;font-weight:600"><input type="radio" name="wsprt" value="${val}" ${chk?'checked':''} style="width:auto"> ${label}</label>`;
@@ -1484,7 +1498,7 @@ ${retail?opt(2,"Customer rate (retail estimate ka rate · customer ke liye)",tru
 }
 function wsPrintVoucherData(vno, mode){ // mode: 0 = no price · 1 = wholesale rate · 2 = customer (retail) rate
 const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno);
-if(!v){ toast("Dobara load karke try karo."); return; }
+if(!v){ wsVEnsure(vno).then(x=>{ if(x) wsPrintVoucherData(vno, mode); else toast("Voucher nahi mila."); }); return; } // v107
 if(mode===true) mode=1; if(mode===false) mode=0;
 const withPrice=mode>0, cust=mode===2;
 const title=v.vtype==="SALE"?"ESTIMATE":v.vtype==="SRETURN"?"SALE RETURN":v.vtype==="HOLD"?"SALES ORDER":v.vtype; // v71.1: sale print par "ESTIMATE"
@@ -1532,5 +1546,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v45 — sales analytics";
+window._WS_BUILD="WS v46 — purane vouchers on demand";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
