@@ -843,7 +843,8 @@ return `<button class="btn small ghost" onclick="window._wsCat='';window._wsStQ=
 <div class="card" style="margin-top:.5rem">
 <div class="section-h"><h3 style="color:var(--bad)">${esc(wsCatName(cat))}</h3><div class="ln"></div>
 <input id="ws-stq" placeholder="Search here…" value="${esc(window._wsStQ||'')}" oninput="window._wsStQ=this.value;window._refocusId=this.id;render()" style="max-width:240px">
-${nPic?`<button class="btn small dark" title="Is category ke sab items ki photos (naam ke saath) WhatsApp par" onclick="wsPicShare(${JSON.stringify(items.filter(i=>i.photo_url).map(i=>i.code)).replace(/"/g,'&quot;')},'${esc(wsCatName(cat))}')">📷 Share all pics (${nPic})</button>`:''}</div>
+${nPic?`<button class="btn small dark" title="Is category ke sab items ki photos (naam ke saath) WhatsApp par" onclick="wsPicShare(${JSON.stringify(items.filter(i=>i.photo_url).map(i=>i.code)).replace(/"/g,'&quot;')},'${esc(wsCatName(cat))}')">📷 Share all pics (${nPic})</button>`:''}
+<button class="btn small" title="Catalog PDF — photo + naam (+ qty agar chaho)" onclick="wsCatPdfAsk('${cat}')">📄 Share PDF</button></div>
 <div class="tbl-wrap"><table><tr><th></th><th>Item Name</th><th class="r">Sale Rate (P1/P2)</th><th>Itemcode</th><th class="r">Opening</th><th class="r">Closing</th></tr>
 ${rows||'<tr><td colspan="6" class="muted">Koi item nahi.</td></tr>'}
 <tr style="border-top:2px solid var(--brand)"><td></td><td><b>TOTAL (${items.length} items)</b></td><td></td><td></td><td class="r"><b>${tO}</b></td><td class="r"><b>${tC}</b></td></tr>
@@ -855,7 +856,7 @@ const its=wsItems().filter(i=>i.category_code===c.code);
 const o=its.reduce((a,i)=>a+wsOpeningOf(i.code),0), q=its.reduce((a,i)=>a+wsStockOf(i.code),0);
 gO+=o; gC+=q;
 const pc=its.filter(i=>i.photo_url).map(i=>i.code);
-return `<tr class="click" onclick="window._wsCat='${c.code}';render()"><td><b>${esc(c.name)}</b></td><td class="muted" style="white-space:nowrap">${its.length} items ${pc.length?`<button class="btn small ghost" style="padding:.1rem .4rem" title="Sab photos share" onclick="event.stopPropagation();wsPicShare(${JSON.stringify(pc).replace(/"/g,'&quot;')},'${esc(c.name)}')">📷 ${pc.length}</button>`:''}</td><td class="r">${o?q2(o):""}</td><td class="r"><b>${q2(q)}</b></td></tr>`;
+return `<tr class="click" onclick="window._wsCat='${c.code}';render()"><td><b>${esc(c.name)}</b></td><td class="muted" style="white-space:nowrap">${its.length} items ${pc.length?`<button class="btn small ghost" style="padding:.1rem .4rem" title="Sab photos share" onclick="event.stopPropagation();wsPicShare(${JSON.stringify(pc).replace(/"/g,'&quot;')},'${esc(c.name)}')">📷 ${pc.length}</button>`:''} <button class="btn small ghost" style="padding:.1rem .4rem" title="Category ka catalog PDF (photo + naam, qty optional)" onclick="event.stopPropagation();wsCatPdfAsk('${c.code}')">📄 PDF</button></td><td class="r">${o?q2(o):""}</td><td class="r"><b>${q2(q)}</b></td></tr>`;
 }).join("");
 const gq=(window._wsStGlobalQ||"").trim().toLowerCase();
 if(gq.length>=1){
@@ -911,6 +912,44 @@ async function wsPicSendZiva(){ const sel=window._wsPicSel||{}; const ph=($("ws-
 try{ const r=await gsRun("wsPicSend",[sel.items.map(i=>i.code), ph]); busy(false); toast("✓ "+r.sent+" photos bheji"+(r.skipped?" · "+r.skipped+" skip":"")+(r.err&&r.sent?" · kuch fail: "+r.err:"")); if(r.sent) closeModal(); }catch(e){ busy(false); toast(e.message); } }
 async function wsPicDownload(){ const sel=window._wsPicSel||{}; busy(true,"Photos taiyaar…");
 try{ for(const it of sel.items){ const f=await wsPicStamp(it); const a=document.createElement("a"); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); a.remove(); await new Promise(r=>setTimeout(r,250)); } busy(false); }catch(e){ busy(false); toast(e.message); } }
+/* ===== v110: category catalog PDF (photo + name ± qty) → share/download ===== */
+function loadJsPDF(){ return new Promise((res,rej)=>{ if(window.jspdf&&window.jspdf.jsPDF) return res(); const s=document.createElement("script"); s.src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"; s.onload=()=>res(); s.onerror=()=>rej(new Error("PDF library load nahi hui (internet?)")); document.head.appendChild(s); }); }
+function wsCatPdfAsk(cat){ const items=wsItems().filter(i=>i.category_code===cat&&i.status!=="Inactive").sort((a,b)=>wsNatCmp(a.name,b.name)); if(!items.length) return toast("Is category mein item nahi.");
+openModal("📄 "+wsCatName(cat)+" — catalog PDF", `<div class="muted" style="font-size:.85rem">${items.length} items · ${items.filter(i=>i.photo_url).length} photos ke saath</div>
+<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem">
+<button class="btn" onclick="wsCatPdf('${cat}',false)">🖼 Without qty — sirf photo + naam (dealer ko bhejne ke liye)</button>
+<button class="btn dark" onclick="wsCatPdf('${cat}',true)">📦 With qty — photo + naam + closing stock</button>
+<label class="rad" style="margin-top:.2rem"><input type="checkbox" id="wscp-np" style="width:auto"> Bina photo wale items bhi shamil karo</label>
+<label class="rad"><input type="checkbox" id="wscp-zero" style="width:auto"> Stock 0 wale bhi shamil karo</label></div>`); }
+async function wsCatPdf(cat, withQty){
+const incNoPhoto=!!($("wscp-np")||{}).checked, incZero=!!($("wscp-zero")||{}).checked;
+let items=wsItems().filter(i=>i.category_code===cat&&i.status!=="Inactive").sort((a,b)=>wsNatCmp(a.name,b.name));
+if(!incNoPhoto) items=items.filter(i=>i.photo_url); if(!incZero) items=items.filter(i=>num(wsStockOf(i.code))>0);
+if(!items.length){ return toast("Filter ke baad koi item nahi — options badlo."); }
+busy(true,"PDF ban raha hai…"); try{ await loadJsPDF(); }catch(e){ busy(false); return toast(e.message); }
+try{
+const { jsPDF }=window.jspdf; const doc=new jsPDF({unit:"mm",format:"a4"}); const W=210, M=10, cols=3, gap=4, cw=(W-2*M-gap*(cols-1))/cols, ih=cw, rh=ih+14; let x=M, y=22, col=0, page=1;
+const title=wsCatName(cat)+(withQty?" — Stock":" — Catalog"), sub="Bansal Sales Corporation · "+fmtDate(todayStr());
+const head=()=>{ doc.setFillColor(11,29,51); doc.rect(0,0,W,16,"F"); doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(13); doc.text(title,M,10); doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.text(sub,W-M,10,{align:"right"}); doc.setTextColor(0,0,0); };
+head();
+const loadImg=u=>new Promise(r=>{ const im=new Image(); im.crossOrigin="anonymous"; im.onload=()=>r(im); im.onerror=()=>r(null); im.src=u; });
+let n=0;
+for(const it of items){
+ if(y+rh>297-12){ doc.setFontSize(8); doc.setTextColor(120); doc.text("Page "+page,W/2,292,{align:"center"}); doc.addPage(); page++; head(); y=22; x=M; col=0; }
+ busy(true,`PDF… ${++n}/${items.length}`);
+ doc.setDrawColor(220); doc.setFillColor(248,249,251); doc.roundedRect(x,y,cw,rh,2,2,"FD");
+ if(it.photo_url){ const im=await loadImg(it.photo_url); if(im){ try{ const c=document.createElement("canvas"); const s=Math.min(1,600/Math.max(im.naturalWidth,im.naturalHeight)); c.width=Math.round(im.naturalWidth*s); c.height=Math.round(im.naturalHeight*s); c.getContext("2d").drawImage(im,0,0,c.width,c.height); const d=c.toDataURL("image/jpeg",0.82); const ar=c.width/c.height; let w=cw-4, h=w/ar; if(h>ih-4){ h=ih-4; w=h*ar; } doc.addImage(d,"JPEG",x+2+(cw-4-w)/2,y+2+(ih-4-h)/2,w,h); }catch(e){} } }
+ else { doc.setFontSize(8); doc.setTextColor(170); doc.text("no photo",x+cw/2,y+ih/2,{align:"center"}); doc.setTextColor(0); }
+ doc.setFont("helvetica","bold"); doc.setFontSize(9); const nm=doc.splitTextToSize(it.name, cw-4); doc.text(nm.slice(0,2), x+2, y+ih+4.5);
+ if(withQty){ doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(46,110,60); doc.text("Stock: "+q2(wsStockOf(it.code))+" "+(it.unit||"Box"), x+2, y+ih+12); doc.setTextColor(0); }
+ col++; if(col>=cols){ col=0; x=M; y+=rh+gap; } else x+=cw+gap;
+}
+doc.setFontSize(8); doc.setTextColor(120); doc.text("Page "+page,W/2,292,{align:"center"});
+const fname=(wsCatName(cat)+(withQty?"-stock":"-catalog")).replace(/[^\w\-]+/g,"_")+"-"+todayStr()+".pdf"; const blob=doc.output("blob"); const file=new File([blob], fname, {type:"application/pdf"});
+busy(false); closeModal();
+if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file], title:title}); return; }catch(e){ if(/abort|cancel/i.test(e.message)) return; } }
+const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fname; document.body.appendChild(a); a.click(); a.remove(); toast("PDF download ✓ ("+items.length+" items)");
+}catch(e){ busy(false); toast("PDF fail: "+e.message); } }
 /* v46: STOCK-IN-HAND PDF — Busy report format (category header, items, subtotal, grand total) */
 function wsStockPDF(){
 const f3=q2; // v51: 2 decimal
@@ -1549,5 +1588,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v48 — SO edit any date (dispatch/crm)";
+window._WS_BUILD="WS v49 — category catalog PDF";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
