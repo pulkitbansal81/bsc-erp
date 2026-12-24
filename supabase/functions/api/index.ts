@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v42 — Supabase (voucher fetch on demand)";
+const SERVER_BUILD = "srv sb-v43 — Supabase (SO edit any date: dispatch/crm)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1065,7 +1065,8 @@ function wsGuardCreateDate(ur: { role: string }, v: Record<string, unknown>) {
 }
 async function wsGuardEditDate(ur: { role: string }, vno: string, v: Record<string, unknown>) {
   if (isAdminRole(ur.role)) return;
-  const { data } = await SB.from("ws_vouchers").select("vdate").eq("vno", vno).maybeSingle();
+  const { data } = await SB.from("ws_vouchers").select("vdate,vtype").eq("vno", vno).maybeSingle();
+  if (S(data?.vtype) === "HOLD" && /dispatch|crm/i.test(ur.role)) return; // v109: Dispatch Manager / CRM — Sales Order kisi bhi date ka edit
   const old = S(data?.vdate || "").slice(0, 10);
   if (old && old < todayIST()) throw new Error("Purani date (" + old + ") ka voucher edit nahi kar sakte — sirf Admin");
   const nd = S(v.vdate || "").slice(0, 10);

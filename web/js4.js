@@ -403,7 +403,7 @@ openModal(editing? "✎ Edit "+hold.vno+" — "+ttl : (hold&&!opts.prefill?"Sale
 <div><label>${isP?"Supplier":"Dealer"} <span class="req">*</span> <span class="muted" style="text-transform:none">(type karo)</span></label>
 <div class="ws-ta"><input id="wsv-party-in" autocomplete="off" placeholder="${isP?'Supplier':'Dealer'} type karo…" value="${party?esc((wsPartyByCode(party)||{}).name||''):''}" oninput="wsPartySuggest(this)" onblur="setTimeout(()=>wsSugHide('wsv-party-sug'),200)" style="width:100%;box-sizing:border-box;padding:.5rem"><div class="ws-sug" id="wsv-party-sug"></div></div>
 <input type="hidden" id="wsv-party" value="${party||''}"></div>
-<div><label>Date</label><input type="date" id="wsv-date" ${wsDateAttr()} value="${editing&&hold&&hold.vdate? String(hold.vdate).slice(0,10) : todayStr()}"></div>
+<div><label>Date</label><input type="date" id="wsv-date" ${wsDateAttr(T)} value="${editing&&hold&&hold.vdate? String(hold.vdate).slice(0,10) : todayStr()}"></div>
 </div>
 <div id="wsv-crinfo" class="muted" style="margin:.3rem 0"></div>
 <div id="wsv-rows"></div>
@@ -749,8 +749,9 @@ const id="soi-"+String(v.vno).replace(/\W/g,"");
 return `<div id="${id}">${its.slice(0,2).map(line).join("")}<a href="javascript:void 0" style="font-size:.78rem;font-weight:700" onclick="event.stopPropagation();this.parentNode.innerHTML=this.parentNode.dataset.full;">… +${its.length-2} more items</a></div>`.replace(`<div id="${id}">`,`<div id="${id}" data-full="${esc(its.map(line).join(""))}">`);
 }
 function wsTomorrowStr(){ const d=new Date(todayStr()+"T00:00:00"); d.setDate(d.getDate()+1); const z=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate()); }
-function wsDateAttr(){ return isAdmin()? "" : `min="${todayStr()}" max="${wsTomorrowStr()}"`; } // v75: non-admin sirf aaj/kal
-function wsCanEditV(v){ return isAdmin() || String((v&&v.vdate)||"").slice(0,10) >= todayStr(); } // v75: purani date edit sirf Admin
+function wsSoAnyDate(){ return /dispatch|crm/i.test(String((window.USER||{}).Role||"")); } // v109: Dispatch Manager / CRM → Sales Order kisi bhi date ka edit
+function wsDateAttr(T){ return (isAdmin() || (T==="HOLD" && wsSoAnyDate() && window._wsEditVno))? "" : `min="${todayStr()}" max="${wsTomorrowStr()}"`; } // v75: non-admin sirf aaj/kal
+function wsCanEditV(v){ return isAdmin() || (v&&v.vtype==="HOLD"&&wsSoAnyDate()) || String((v&&v.vdate)||"").slice(0,10) >= todayStr(); } // v75: purani date edit sirf Admin
 function wsDtypePill(t){ t=String(t||""); if(!t) return '<span class="muted">—</span>'; const m=/pick|self/i.test(t)?["Self Pickup","p-warn"]:/hold/i.test(t)?["Hold","p-bad"]:["Delivery","p-ok"]; return `<span class="pill ${m[1]}" style="font-size:.68rem">${m[0]}</span>`; }
 function wsSoMsgText(v){ // v59: dealer ko order confirmation
 const lines=(v.items||[]).map(i=>`${i.item_name} - ${num(i.qty)} ${i.unit||"Box"}${i.narration?" ("+i.narration+")":""}`).join("\n");
@@ -1548,5 +1549,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v47 — stock thumbnails";
+window._WS_BUILD="WS v48 — SO edit any date (dispatch/crm)";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
