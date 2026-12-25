@@ -4988,7 +4988,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v111 — cheque register: branch tag, date change, cancel";
+window._BUILD = "BUILD v112 — IMS photos + ledger link";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
