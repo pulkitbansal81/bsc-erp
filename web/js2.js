@@ -120,6 +120,33 @@ return (DB.Payments||[]).filter(p=>DB_BANK_SRCS.includes(p.Source) && String(p.D
 function bankDetailStr(p){
 return [p.EstimateID, p.SourceDetail?(p.Source==="Cheque"?p.SourceDetail:"GPay: "+p.SourceDetail):"", p.Comments, p.BillingItems?("Items: "+p.BillingItems):"", p.BillingDetails].filter(Boolean).join(" · ")||"—";
 }
+/* v114: Admin — daily cash book entries edit (payment / expense). Audit: AccessLog + Comments mein "edit by" note */
+function dbEditPay(id){ const p=(DB.Payments||[]).find(x=>x.PaymentID===id); if(!p) return; if(!isAdmin()) return toast("Sirf Admin");
+const srcs=["Cash","GPay BSC","GPay Others","NEFT BSC","Cheque","Card","Rebate","Other"]; const cur=p.Source; if(cur && !srcs.includes(cur)) srcs.unshift(cur);
+openModal("✎ Payment edit — "+id, `<div class="muted" style="font-size:.8rem">${esc(p.CustomerName)} · entry by ${esc(p.ReceivedBy)} · ${esc(String(p.Timestamp).slice(0,16))}</div>
+<div class="form-grid" style="margin-top:.6rem"><div><label>Date</label><input type="date" id="dbe-date" value="${esc(String(p.Date).slice(0,10))}"></div><div><label>Amount</label><input type="number" step="any" id="dbe-amt" value="${num(p.Amount)}"></div>
+<div><label>Source</label><select id="dbe-src">${srcs.map(s=>`<option ${s===cur?'selected':''}>${esc(s)}</option>`).join("")}</select></div><div><label>Source detail (GPay head / cheque no / bank)</label><input id="dbe-sd" value="${esc(p.SourceDetail||"")}"></div>
+<div class="full"><label>Comments</label><input id="dbe-cm" value="${esc(p.Comments||"")}"></div><div class="full"><label>Edit ka reason <span class="req">*</span></label><input id="dbe-why" placeholder="kyun badla (audit ke liye)"></div></div>
+<div style="margin-top:.6rem"><button class="btn" onclick="dbEditPaySave('${id}')">💾 Save</button> <button class="btn ghost" onclick="closeModal()">Cancel</button></div>`); }
+async function dbEditPaySave(id){ const p=(DB.Payments||[]).find(x=>x.PaymentID===id); if(!p) return;
+const why=($("dbe-why").value||"").trim(); if(why.length<3) return toast("Reason likho.");
+const ch={Date:$("dbe-date").value, Amount:num($("dbe-amt").value), Source:$("dbe-src").value, SourceDetail:$("dbe-sd").value.trim(), Comments:$("dbe-cm").value.trim()};
+if(ch.Amount<=0) return toast("Amount sahi nahi."); const diff=Object.keys(ch).filter(k=>String(ch[k])!==String(p[k]??"")); if(!diff.length) return toast("Kuch badla nahi.");
+ch.Comments=(ch.Comments+" [edit "+todayStr()+" by "+USER.Name+": "+diff.filter(k=>k!=="Comments").map(k=>k+" "+(p[k]??"")+"→"+ch[k]).join(", ")+" · "+why+"]").slice(0,900);
+busy(true,"Saving…"); try{ await updateFields("Payments", p, ch); alog("pay_edit", id+" "+diff.join(",")+" · "+why); busy(false); closeModal(); toast("Payment updated ✓"); render(); }catch(e){ busy(false); toast("Failed: "+e.message); } }
+function dbEditExp(id){ const x=(DB.Expenses||[]).find(e=>e.ExpenseID===id); if(!x) return; if(!isAdmin()) return toast("Sirf Admin");
+const cats=(DB.ExpenseCategories||[]).map(c=>c.Name); if(x.Category && !cats.includes(x.Category)) cats.unshift(x.Category);
+openModal("✎ Expense edit — "+id, `<div class="muted" style="font-size:.8rem">entry by ${esc(x.EnteredBy)} · ${esc(String(x.Timestamp).slice(0,16))} · ${esc(x.Source||"")}</div>
+<div class="form-grid" style="margin-top:.6rem"><div><label>Date</label><input type="date" id="dbx-date" value="${esc(String(x.Date).slice(0,10))}"></div><div><label>Amount</label><input type="number" step="any" id="dbx-amt" value="${num(x.Amount)}"></div>
+<div><label>Category</label><select id="dbx-cat">${cats.map(c=>`<option ${c===x.Category?'selected':''}>${esc(c)}</option>`).join("")}</select></div><div><label>Detail</label><input id="dbx-cd" value="${esc(x.CategoryDetail||"")}"></div>
+<div class="full"><label>Comments</label><input id="dbx-cm" value="${esc(x.Comments||"")}"></div><div class="full"><label>Edit ka reason <span class="req">*</span></label><input id="dbx-why" placeholder="kyun badla (audit ke liye)"></div></div>
+<div style="margin-top:.6rem"><button class="btn" onclick="dbEditExpSave('${id}')">💾 Save</button> <button class="btn ghost" onclick="closeModal()">Cancel</button></div>`); }
+async function dbEditExpSave(id){ const x=(DB.Expenses||[]).find(e=>e.ExpenseID===id); if(!x) return;
+const why=($("dbx-why").value||"").trim(); if(why.length<3) return toast("Reason likho.");
+const ch={Date:$("dbx-date").value, Amount:num($("dbx-amt").value), Category:$("dbx-cat").value, CategoryDetail:$("dbx-cd").value.trim(), Comments:$("dbx-cm").value.trim()};
+if(ch.Amount<=0) return toast("Amount sahi nahi."); const diff=Object.keys(ch).filter(k=>String(ch[k])!==String(x[k]??"")); if(!diff.length) return toast("Kuch badla nahi.");
+ch.Comments=(ch.Comments+" [edit "+todayStr()+" by "+USER.Name+": "+diff.filter(k=>k!=="Comments").map(k=>k+" "+(x[k]??"")+"→"+ch[k]).join(", ")+" · "+why+"]").slice(0,900);
+busy(true,"Saving…"); try{ await updateFields("Expenses", x, ch); alog("exp_edit", id+" "+diff.join(",")+" · "+why); busy(false); closeModal(); toast("Expense updated ✓"); render(); }catch(e){ busy(false); toast("Failed: "+e.message); } }
 function vDaybook(){
 if(USER._cvMgr && USER.Role!=="Manager") window._dbDate=todayStr(); // v34 cover: sirf aaj ka cash book
 const date=window._dbDate||todayStr();
@@ -162,11 +189,11 @@ ${brMode? (()=>{ const bop=openingBalanceFor(dbBr==="__none"?"":dbBr, date); ret
 </div>`}
 <div class="section-h"><h3>Cash received</h3><div class="ln"></div></div>
 <div class="tbl-wrap"><table><tr><th>Time</th><th>From</th><th>Detail</th><th>By</th><th style="text-align:right">Amount</th></tr>
-${rec.map(p=>`<tr><td>${esc(String(p.Timestamp).slice(11))}</td><td>${esc(p.CustomerName)}</td><td>${esc(p.Comments||p.EstimateID||p.SourceDetail||"—")}</td><td>${esc(p.ReceivedBy)}</td><td style="text-align:right">${money(p.Amount)}</td></tr>`).join("")||"<tr><td colspan=5 class='empty'>No cash received.</td></tr>"}
+${rec.map(p=>`<tr><td>${esc(String(p.Timestamp).slice(11))}</td><td>${esc(p.CustomerName)}</td><td>${esc(p.Comments||p.EstimateID||p.SourceDetail||"—")}</td><td>${esc(p.ReceivedBy)}</td><td style="text-align:right">${money(p.Amount)}${isAdmin()?` <button class="btn small ghost" style="padding:.05rem .35rem" title="Edit (Admin)" onclick="dbEditPay('${p.PaymentID}')">✎</button>`:""}</td></tr>`).join("")||"<tr><td colspan=5 class='empty'>No cash received.</td></tr>"}
 </table></div>
 <div class="section-h"><h3>Cash expenses</h3><div class="ln"></div></div>
 <div class="tbl-wrap"><table><tr><th>Time</th><th>Category</th><th>Detail</th><th>By</th><th style="text-align:right">Amount</th></tr>
-${exp.map(x=>`<tr><td>${esc(String(x.Timestamp).slice(11))}</td><td>${esc(x.Category)}</td><td>${esc([x.CategoryDetail,x.Comments].filter(Boolean).join(" · ")||"—")}</td><td>${esc(x.EnteredBy)}</td><td style="text-align:right">${money(x.Amount)}</td></tr>`).join("")||"<tr><td colspan=5 class='empty'>No cash expenses.</td></tr>"}
+${exp.map(x=>`<tr><td>${esc(String(x.Timestamp).slice(11))}</td><td>${esc(x.Category)}</td><td>${esc([x.CategoryDetail,x.Comments].filter(Boolean).join(" · ")||"—")}</td><td>${esc(x.EnteredBy)}</td><td style="text-align:right">${money(x.Amount)}${isAdmin()?` <button class="btn small ghost" style="padding:.05rem .35rem" title="Edit (Admin)" onclick="dbEditExp('${x.ExpenseID}')">✎</button>`:""}</td></tr>`).join("")||"<tr><td colspan=5 class='empty'>No cash expenses.</td></tr>"}
 </table></div>
 ${bankBookHTML(date)}`;
 }
@@ -180,7 +207,7 @@ return `<div class="section-h"><h3>🏦 Bank / GPay received</h3><div class="ln"
 ${rows.map(p=>`<tr><td>${esc(String(p.Timestamp).slice(11))}</td><td><b>${esc(p.CustomerName)}</b></td>
 <td><span class="pill ${p.Source==='GPay Others'?'p-blue':p.Source==='Cheque'?'p-warn':'p-ok'}">${esc(p.Source==="GPay Others"?"GPay":p.Source)}</span></td>
 <td class="muted">${esc(bankDetailStr(p))}</td><td>${esc(p.ReceivedBy)}</td>
-<td style="text-align:right"><b>${money(p.Amount)}</b></td></tr>`).join("")||"<tr><td colspan=6 class='empty'>Is din koi Bank / GPay entry nahi.</td></tr>"}
+<td style="text-align:right"><b>${money(p.Amount)}</b>${isAdmin()?` <button class="btn small ghost" style="padding:.05rem .35rem" title="Edit (Admin)" onclick="dbEditPay('${p.PaymentID}')">✎</button>`:""}</td></tr>`).join("")||"<tr><td colspan=6 class='empty'>Is din koi Bank / GPay entry nahi.</td></tr>"}
 ${rows.length?`<tr style="background:var(--navy);color:#fff"><td colspan="5" style="text-align:right"><b>TOTAL</b></td><td style="text-align:right"><b>${money(tot)}</b></td></tr>`:""}
 </table></div>`;
 }
@@ -4988,7 +5015,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v113 — premium dealers (Ziva stock reply)";
+window._BUILD = "BUILD v114 — Admin edit in retail Daily Cash Book";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
