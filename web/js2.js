@@ -4988,7 +4988,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v112.2 — IMS photos (reorder, setup, SF review) + ledger link";
+window._BUILD = "BUILD v113 — premium dealers (Ziva stock reply)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

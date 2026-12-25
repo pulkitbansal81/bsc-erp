@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v44 — Supabase (cheque tag/redate/cancel)";
+const SERVER_BUILD = "srv sb-v45 — Supabase (premium dealers)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1677,7 +1677,7 @@ Deno.serve(async (req) => {
         let pc = memGet("zparties") as Record<string, unknown>[] | undefined;
         if (!pc) { pc = (await wsSel("ws_parties", "code", 5000)) as Record<string, unknown>[]; memSet("zparties", pc, 60000); }
         const hit = pc.find((x) => S(x.status) !== "Inactive" && S(x.phone).split(/[^0-9]+/).some((t) => t.replace(/\D/g, "").slice(-10) === p10 && t.replace(/\D/g, "").length >= 10));
-        if (hit) who = { kind: "dealer", code: S(hit.code), name: S(hit.name), ptype: S(hit.ptype) };
+        if (hit) who = { kind: "dealer", code: S(hit.code), name: S(hit.name), ptype: S(hit.ptype), premium: !!hit.premium }; // v113
       }
     }
     return new Response(JSON.stringify({ ok: true, who }), { headers: { ...CORS, "Content-Type": "application/json" } });

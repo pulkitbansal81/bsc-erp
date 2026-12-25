@@ -347,6 +347,7 @@ openModal(code?("Edit Party — "+code):"Nayi Party", `
 <div class="full"><label>Party name <span class="req">*</span></label><input id="wsm-name" value="${esc(c.name||'')}"></div>
 <div class="full"><label>Phone(s) <span class="req">*</span> <span class="muted" style="font-weight:400">— ek se zyada ho to comma se: 98150xxxxx, 97800xxxxx (Ziva in sab numbers ko is dealer ke roop mein pehchanegi)</span></label><input id="wsm-ph" value="${esc(c.phone||'')}" placeholder="98150xxxxx, 97800xxxxx"></div>
 <div><label>Type</label><select id="wsm-ty"><option ${c.ptype!=="SUPPLIER"?'selected':''}>CUSTOMER</option><option ${c.ptype==="SUPPLIER"?'selected':''}>SUPPLIER</option></select></div>
+${isAdmin()?`<div><label>Ziva stock reply</label><label class="rad" style="margin:0;display:flex;align-items:center;gap:.4rem;text-transform:none;font-weight:600"><input type="checkbox" id="wsm-prem" ${c.premium?'checked':''} style="width:auto"> ⭐ Premium — asli stock qty dikhao</label><div class="muted" style="font-size:.72rem">Untick = sirf "available hai / nahi" (20% buffer rule)</div></div>`:""}
 <div><label>Credit</label><select id="wsm-cr" onchange="$('wsm-crrow').style.display=this.value==='Yes'?'':'none'"><option ${c.credit!=="Yes"?'selected':''}>No</option><option ${c.credit==="Yes"?'selected':''}>Yes</option></select></div>
 <div><label>Price list</label><select id="wsm-pl"><option ${c.price_list!=="P2"?'selected':''}>P1</option><option ${c.price_list==="P2"?'selected':''}>P2</option></select></div>
 <div class="full" id="wsm-crrow" style="display:${c.credit==="Yes"?'':'none'}"><div class="form-grid" style="margin:0">
@@ -356,7 +357,7 @@ openModal(code?("Edit Party — "+code):"Nayi Party", `
 <div><label>Opening balance ₹ (lena + / dena −)</label><input type="number" id="wsm-ob" value="${c.opening_balance==null?0:c.opening_balance}" ${(code&&!isAdmin())?'readonly title="Sirf Admin badal sakta hai"':''}></div>
 <div><label>Status</label><select id="wsm-pst"><option ${c.status!=="Inactive"?'selected':''}>Active</option><option ${c.status==="Inactive"?'selected':''}>Inactive</option></select></div>
 </div>
-<div style="margin-top:.8rem"><button class="btn" onclick="wsSaveMaster('party','${code||''}',{name:$('wsm-name').value, phone:$('wsm-ph').value, ptype:$('wsm-ty').value, credit:$('wsm-cr').value, credit_days:$('wsm-crd')?num($('wsm-crd').value)||null:null, credit_limit:$('wsm-crl')?num($('wsm-crl').value)||null:null, price_list:$('wsm-pl').value, opening_balance:num($('wsm-ob').value)||0, status:$('wsm-pst').value})">Save</button></div>`);
+<div style="margin-top:.8rem"><button class="btn" onclick="wsSaveMaster('party','${code||''}',{name:$('wsm-name').value, phone:$('wsm-ph').value, ptype:$('wsm-ty').value, credit:$('wsm-cr').value, credit_days:$('wsm-crd')?num($('wsm-crd').value)||null:null, credit_limit:$('wsm-crl')?num($('wsm-crl').value)||null:null, price_list:$('wsm-pl').value, opening_balance:num($('wsm-ob').value)||0, status:$('wsm-pst').value, premium:$('wsm-prem')?$('wsm-prem').checked:undefined})">Save</button></div>`);
 }
 async function wsSaveMaster(kind, code, obj){
 if(!saveOnce("wsm")) return;
@@ -1588,5 +1589,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v49.1 — catalog PDF header";
+window._WS_BUILD="WS v50 — premium dealers";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
