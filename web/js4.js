@@ -889,7 +889,7 @@ ${hits.map(i=>{const c=wsStockOf(i.code); return `<tr class="click" onclick="win
 window._wsPicTotal=null;
 return `<div class="card"><div class="section-h"><h3>🗃 Stock Ledger — category chuno</h3><div class="ln"></div>
 <input id="ws-gstq" autocomplete="off" placeholder="🔍 Item search (kuch akshar)…" value="" oninput="window._wsStGlobalQ=this.value;window._refocusId=this.id;render()" style="max-width:240px">
-<button class="btn small" onclick="wsStockPDF()">⬇ Download PDF</button>
+<button class="btn small" onclick="wsStockPDF()">⬇ Download PDF</button> <button class="btn small danger ghost" title="Dead stock list — category wise" onclick="wsDeadPdfAsk()">☠ Dead stock PDF (${wsItems().filter(i=>i.dead&&i.status!=="Inactive").length})</button>
 <button class="btn small ghost" onclick="wsOpenOpening()">＋ Opening stock</button></div>
 <div class="tbl-wrap"><table><tr><th>Itemlist (Category)</th><th>Desc</th><th class="r">Opening Balance</th><th class="r">Closing Balance</th></tr>
 ${catRows||'<tr><td colspan="4" class="muted">Pehle Masters mein categories banao.</td></tr>'}
@@ -967,6 +967,44 @@ const fname=(wsCatName(cat)+(withQty?"-stock":"-catalog")).replace(/[^\w\-]+/g,"
 busy(false); closeModal();
 if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file], title:title}); return; }catch(e){ if(/abort|cancel/i.test(e.message)) return; } }
 const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fname; document.body.appendChild(a); a.click(); a.remove(); toast("PDF download ✓ ("+items.length+" items)");
+}catch(e){ busy(false); toast("PDF fail: "+e.message); } }
+/* ===== v117: DEAD STOCK PDF — category wise; with photo (grid) / without photo (table) ===== */
+function wsDeadPdfAsk(){ const n=wsItems().filter(i=>i.dead&&i.status!=="Inactive").length; if(!n) return toast("Koi item dead tag nahi hai (Item Master → ☠).");
+openModal("☠ Dead stock PDF", `<div class="muted" style="font-size:.85rem">${n} dead items · category wise</div>
+<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem"><button class="btn" onclick="wsDeadPdf(false)">📋 Without photo — category → item name + qty (table)</button><button class="btn dark" onclick="wsDeadPdf(true)">🖼 With photo — category → photo + item name + qty</button>
+<label class="rad" style="margin-top:.2rem"><input type="checkbox" id="wsdp-zero" style="width:auto"> Stock 0 wale bhi shamil karo</label></div>`); }
+async function wsDeadPdf(withPhoto){
+const incZero=!!($("wsdp-zero")||{}).checked;
+let items=wsItems().filter(i=>i.dead&&i.status!=="Inactive"&&(incZero||num(wsStockOf(i.code))>0)); if(!items.length){ return toast("Filter ke baad koi item nahi."); }
+busy(true,"PDF…"); try{ await loadJsPDF(); }catch(e){ busy(false); return toast(e.message); }
+try{
+const { jsPDF }=window.jspdf; const doc=new jsPDF({unit:"mm",format:"a4"}); const W=210, M=10; let y=22, page=1;
+const byCat={}; items.forEach(i=>{ (byCat[i.category_code]=byCat[i.category_code]||[]).push(i); }); const cats=Object.keys(byCat).sort((a,b)=>wsNatCmp(wsCatName(a),wsCatName(b)));
+const totBx=items.reduce((s,i)=>s+num(wsStockOf(i.code)),0);
+const head=()=>{ doc.setFillColor(140,30,30); doc.rect(0,0,W,16,"F"); doc.setTextColor(255,255,255); doc.setFont("helvetica","bold"); doc.setFontSize(13); doc.text("DEAD STOCK — "+items.length+" items · "+q2(totBx)+" box",M,10); doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.text(fmtDate(todayStr()),W-M,10,{align:"right"}); doc.setTextColor(0,0,0); };
+const foot=()=>{ doc.setFontSize(8); doc.setTextColor(120); doc.text("Page "+page,W/2,292,{align:"center"}); doc.setTextColor(0); };
+const newPage=()=>{ foot(); doc.addPage(); page++; head(); y=22; };
+const catHead=(c,list)=>{ if(y>297-30) newPage(); doc.setFillColor(238,241,245); doc.rect(M,y,W-2*M,8,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(10.5); doc.text(wsCatName(c)+"  ("+list.length+" items · "+q2(list.reduce((s,i)=>s+num(wsStockOf(i.code)),0))+" box)",M+2,y+5.5); y+=10; };
+const loadImg=u=>new Promise(r=>{ const im=new Image(); im.crossOrigin="anonymous"; im.onload=()=>r(im); im.onerror=()=>r(null); im.src=u; });
+head(); let n=0;
+for(const c of cats){ const list=byCat[c].sort((a,b)=>wsNatCmp(a.name,b.name)); catHead(c,list);
+ if(!withPhoto){ doc.setFontSize(9); doc.setFont("helvetica","bold"); doc.text("Item",M+2,y+4); doc.text("Qty",W-M-2,y+4,{align:"right"}); doc.setFont("helvetica","normal"); y+=6;
+  for(const it of list){ if(y>297-14){ newPage(); catHead(c,list); } doc.setDrawColor(230); doc.line(M,y+5.5,W-M,y+5.5); doc.text(String(it.name).slice(0,70),M+2,y+4); doc.text(q2(wsStockOf(it.code))+" "+(it.unit||"Box"),W-M-2,y+4,{align:"right"}); y+=7; }
+  y+=4; }
+ else { const cols=4, gap=3, cw=(W-2*M-gap*(cols-1))/cols, ih=cw, rh=ih+13; let x=M, col=0;
+  for(const it of list){ if(col===0 && y+rh>297-12){ newPage(); catHead(c,list); } busy(true,`PDF… ${++n}/${items.length}`);
+   doc.setDrawColor(220); doc.setFillColor(252,248,248); doc.roundedRect(x,y,cw,rh,2,2,"FD");
+   if(it.photo_url){ const im=await loadImg(it.photo_url); if(im){ try{ const cv=document.createElement("canvas"); const sc=Math.min(1,500/Math.max(im.naturalWidth,im.naturalHeight)); cv.width=Math.round(im.naturalWidth*sc); cv.height=Math.round(im.naturalHeight*sc); cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height); const d=cv.toDataURL("image/jpeg",0.8); const ar=cv.width/cv.height; let w=cw-4, h=w/ar; if(h>ih-4){ h=ih-4; w=h*ar; } doc.addImage(d,"JPEG",x+2+(cw-4-w)/2,y+2+(ih-4-h)/2,w,h); }catch(e){} } }
+   else { doc.setFontSize(8); doc.setTextColor(170); doc.text("no photo",x+cw/2,y+ih/2,{align:"center"}); doc.setTextColor(0); }
+   doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.text(doc.splitTextToSize(it.name,cw-4).slice(0,1),x+2,y+ih+4); doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(160,30,30); doc.text("Qty: "+q2(wsStockOf(it.code))+" "+(it.unit||"Box"),x+2,y+ih+10); doc.setTextColor(0);
+   col++; if(col>=cols){ col=0; x=M; y+=rh+gap; } else x+=cw+gap; }
+  if(col>0){ y+=rh+gap; } y+=3; }
+}
+foot();
+const fname="dead-stock-"+(withPhoto?"photos-":"")+todayStr()+".pdf"; const blob=doc.output("blob"); const file=new File([blob],fname,{type:"application/pdf"});
+busy(false); closeModal();
+if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file],title:"Dead stock"}); return; }catch(e){ if(/abort|cancel/i.test(e.message)) return; } }
+const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fname; document.body.appendChild(a); a.click(); a.remove(); toast("PDF ✓ ("+items.length+" items)");
 }catch(e){ busy(false); toast("PDF fail: "+e.message); } }
 /* v46: STOCK-IN-HAND PDF — Busy report format (category header, items, subtotal, grand total) */
 function wsStockPDF(){
@@ -1606,5 +1644,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v51 — dead stock tag";
+window._WS_BUILD="WS v52 — dead stock PDF";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
