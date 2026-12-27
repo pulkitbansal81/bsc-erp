@@ -5015,7 +5015,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v117.2 — IMS setup list fix (band filter)";
+window._BUILD = "BUILD v118 — ledger: sticky search + Share ledger PDF (item detail)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

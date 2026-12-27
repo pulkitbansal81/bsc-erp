@@ -1525,6 +1525,13 @@ parties= srt==="name"? parties.sort((a,b)=>wsNatCmp(a.name,b.name)) : parties.so
 const totOut=parties.reduce((a,p)=>a+Math.max(0,wsBal(p.code)),0);
 const FTABS=[["all","All"],["pos","Outstanding > 0"],["neg","−ve (advance)"]];
 const allOut=wsParties().reduce((a,p)=>a+Math.max(0,wsBal(p.code)),0), allAdv=wsParties().reduce((a,p)=>a+Math.max(0,-wsBal(p.code)),0);
+if(window._wsLedOpen){ const code=window._wsLedOpen, p=wsPartyByCode(code)||{}; const allP=wsParties().slice().sort((a,b)=>wsNatCmp(a.name,b.name)); // v118: ledger khula → upar sticky bar (search/jump + share), list chhupi
+ return `<div class="card" style="position:sticky;top:0;z-index:5;padding:.5rem .7rem;display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">
+ <button class="btn small ghost" onclick="window._wsLedOpen='';render()">← Sab parties</button>
+ <input list="wsl-jump-dl" id="wsl-jump" placeholder="🔍 Doosri party par jao…" autocomplete="off" style="max-width:260px" onchange="wsLedJump(this)"><datalist id="wsl-jump-dl">${allP.map(x=>`<option value="${esc(x.name)} [${esc(x.code)}]"></option>`).join("")}</datalist>
+ <b style="margin-left:.3rem">📒 ${esc(p.name||code)}</b> <span class="muted">${esc(code)}</span>
+ <span style="margin-left:auto;display:flex;gap:.4rem"><button class="btn small" style="background:#25D366" onclick="wsLedgerShare('${code}')">📲 Share ledger</button><button class="btn small ghost" onclick="wsLedgerPrint('${code}')">🖨 Print</button></span></div>
+ <div id="wsl-out" style="margin-top:.5rem">${(window._wsLedBody&&window._wsLedBody.code===code)? window._wsLedBody.html : '<div class="card muted">Ledger load…</div>'}</div>`; }
 return `<div id="wsl-out"></div>
 <div class="card"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:.5rem;border-bottom:2px solid var(--brand);padding-bottom:.5rem;margin-bottom:.6rem">
 <h3 style="margin:0">📒 Ledgers (${parties.length})</h3>
@@ -1566,11 +1573,14 @@ busy(true,"Saving…");
 try{ await gsRun("wsPartyOpening",[code, amt, note]); busy(false); toast("Opening balance "+money(amt)+" ✓"); window.WS=null; await wsLoad(true); wsShowLedger(code); }
 catch(e){ busy(false); toast(e.message); }
 }
+function wsLedJump(inp){ const v=inp.value.trim(); const m=v.match(/\[([^\]]+)\]\s*$/); const p=m? wsPartyByCode(m[1]) : wsParties().find(x=>x.name.toLowerCase()===v.toLowerCase()); if(!p) return toast("Party list se chuno."); inp.value=""; wsShowLedger(p.code); }
 async function wsShowLedger(code){
 if(!code) return;
+if(window._wsTab!=="ledger") window._wsTab="ledger";
+if(window._wsLedOpen!==code){ window._wsLedOpen=code; render(); } // v118: pehle layout (sticky bar), phir data
 busy(true,"Ledger…");
 try{
-const rows=await gsRun("wsPartyLedger",[code]); busy(false);
+const rows=await gsRun("wsPartyLedger",[code]); busy(false); window._wsLedRows={code, rows};
 const p=wsPartyByCode(code)||{};
 let run=num(p.opening_balance);
 const kindLabel=(r)=>{ const k=String(r.kind||""); return k==="SALE"?"Sale":k==="SRETURN"?"Sale Return":k==="PURCHASE"?"Purchase":k==="IN"||k==="RECEIPT"?"Receipt":k==="OUT"||k==="PAYMENT"?"Payment":k==="REBATE"?"Rebate":k==="JOURNAL"?"Misc entry":k; };
@@ -1583,10 +1593,41 @@ ${rows.map(r=>{ const pa=r.check_status && r.check_status!=="Approved"; const d=
 const mk=!!r.marked; return `<tr id="wsl-r-${esc(r.ref)}" class="${mk?'row-green':''}" style="${pa?'opacity:.7':''}"><td class="c" style="cursor:pointer" title="${mk?'Marked by '+esc(r.marked_by||'')+' — click to unmark':'Click = mark (green)'}" onclick="wsLedgerMark('${esc(code)}','${esc(r.ref)}',${mk?0:1})">${mk?'✅':'<span style="opacity:.35">☐</span>'}</td><td>${fmtDate(r.d)}</td><td>${refLink(r)}</td><td>${esc(kindLabel(r))}${r.source?' <span class="muted">· '+esc(r.source)+'</span>':''}${r.kind==="JOURNAL"&&r.notes?' <span class="muted">· '+esc(r.notes)+'</span>':''}${pa?' <span class="pill p-warn" style="font-size:.62rem">approval pending · '+money(r.amt)+'</span>':''}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(run)}</b></td><td>${/^WP/.test(String(r.ref||""))?`${isAdmin()?`<button class="btn small ghost" title="Payment edit (Admin)" onclick="wsPayEditForm('${esc(r.ref)}')">✎</button>`:""}<button class="btn small danger ghost" title="Payment cancel" onclick="wsCancelPay('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}${/^JV/.test(String(r.ref||""))&&isAdmin()?`<button class="btn small danger ghost" title="Entry cancel" onclick="wsJournalCancel('${esc(r.ref)}','${esc(code)}')">✖</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="muted">Koi entry nahi.</td></tr>'}
 <tr style="border-top:2px solid var(--brand)"><td colspan="4" class="r"><b>TOTAL</b></td><td class="r"><b>${money(tDr)}</b></td><td class="r"><b>${money(tCr)}</b></td><td class="r"><b>${money(run)}</b></td><td></td></tr>
 <tr><td colspan="6" class="r"><b>CLOSING ${run>=0?"(lena)":"(dena)"}</b></td><td class="r"><b>${money(Math.abs(run))}</b></td><td></td></tr></table></div>`;
-const el=$("wsl-out"); if(el){ el.innerHTML=`<div class="card"><div class="section-h"><h3>📒 ${esc(p.name||code)} <span class="muted">${esc(code)}</span></h3><div class="ln"></div><button class="btn small ghost" onclick="$('wsl-out').innerHTML='';window.scrollTo(0,0)">✖ close</button></div>${body}</div>`; try{window.scrollTo(0,0);}catch(e){} } else openModal("Ledger — "+(p.name||code), body);
+const html=`<div class="card"><div class="section-h"><h3>📒 ${esc(p.name||code)} <span class="muted">${esc(code)}</span></h3><div class="ln"></div><span class="muted" style="font-size:.78rem">Closing: <b style="color:${run>0?'var(--bad)':'var(--ok)'}">${money(Math.abs(run))} ${run>=0?'DR':'CR'}</b></span></div>${body}</div>`;
+window._wsLedBody={code, html}; // v118: re-render par bhi ledger bana rahe
+const el=$("wsl-out"); if(el){ el.innerHTML=html; try{window.scrollTo(0,0);}catch(e){} } else openModal("Ledger — "+(p.name||code), body);
 }catch(e){ busy(false); toast(e.message); }
 }
 
+/* ===== v118: ledger share (WhatsApp PDF, slip ke andar item detail) + print ===== */
+async function wsLedgerHTML(code){
+const p=wsPartyByCode(code)||{}; let rows=(window._wsLedRows&&window._wsLedRows.code===code)? window._wsLedRows.rows : await gsRun("wsPartyLedger",[code]);
+const vs=await gsRun("wsPartyVouchers",[code]); const byV={}; (vs||[]).forEach(v=>{ byV[v.vno]=v; });
+const kindLabel=k=>({SALE:"Sale",SRETURN:"Sale Return",PURCHASE:"Purchase",IN:"Receipt",RECEIPT:"Receipt",OUT:"Payment",PAYMENT:"Payment",REBATE:"Rebate",JOURNAL:"Misc entry"})[k]||k;
+let run=num(p.opening_balance), tDr=0, tCr=0;
+const trs=rows.filter(r=>!(r.check_status && r.check_status!=="Approved")).map(r=>{ const d=num(r.delta); run+=d; const dr=d>0?d:0, cr=d<0?-d:0; tDr+=dr; tCr+=cr; const v=byV[r.ref];
+ const det=v&&v.items&&v.items.length? `<div class="it">${v.items.map(i=>esc(i.name)+" × "+q2(i.qty)+" "+esc(i.unit||"Box")+(num(i.price)?" @ "+money(i.price)+" = "+money(i.amount):"")).join("<br>")}${v.notes?'<br><i>'+esc(v.notes)+'</i>':''}</div>` : (r.kind==="JOURNAL"&&r.notes?`<div class="it"><i>${esc(r.notes)}</i></div>`:(r.source?`<div class="it">${esc(r.source)}</div>`:""));
+ return `<tr><td>${fmtDate(r.d)}</td><td><b>${esc(r.ref||"")}</b> · ${esc(kindLabel(String(r.kind||"")))}${det}</td><td class="r">${dr?money(dr):""}</td><td class="r">${cr?money(cr):""}</td><td class="r"><b>${money(Math.abs(run))} ${run>=0?"Dr":"Cr"}</b></td></tr>`; }).join("");
+return { html:`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111;margin:14px}h1{font-size:17px;margin:0;color:#0B1D33}.sub{color:#555;font-size:10px;margin-bottom:8px}table{width:100%;border-collapse:collapse}th{background:#0B1D33;color:#fff;font-size:10px;padding:5px 6px;text-align:left}td{border-bottom:1px solid #ddd;padding:5px 6px;vertical-align:top}.r{text-align:right;white-space:nowrap}.it{color:#444;font-size:9.5px;margin-top:2px;line-height:1.35}.tot td{border-top:2px solid #0B1D33;font-weight:bold;background:#F4F7FB}.box{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0B1D33;padding-bottom:6px;margin-bottom:8px}.bal{font-size:14px;font-weight:bold;color:${run>0?'#B42318':'#1A7F37'}}</style></head><body>
+<div class="box"><div><h1>BANSAL SALES CORPORATION</h1><div class="sub">Ledger statement · ${esc(p.name||code)} (${esc(code)})${p.phone?' · '+esc(p.phone):''}</div></div><div style="text-align:right"><div class="sub">As on ${fmtDate(todayStr())}</div><div class="bal">${money(Math.abs(run))} ${run>=0?"Dr (lena)":"Cr (dena)"}</div></div></div>
+<table><tr><th style="width:70px">Date</th><th>Particulars</th><th class="r" style="width:85px">Debit</th><th class="r" style="width:85px">Credit</th><th class="r" style="width:100px">Balance</th></tr>
+<tr><td></td><td><b>Opening balance</b></td><td></td><td></td><td class="r"><b>${money(Math.abs(num(p.opening_balance)))} ${num(p.opening_balance)>=0?"Dr":"Cr"}</b></td></tr>
+${trs}<tr class="tot"><td></td><td>TOTAL</td><td class="r">${money(tDr)}</td><td class="r">${money(tCr)}</td><td class="r">${money(Math.abs(run))} ${run>=0?"Dr":"Cr"}</td></tr></table>
+<div class="sub" style="margin-top:8px">Dr = aapse lena · Cr = aapko dena · Kisi entry par sawaal ho to is number par reply karein. Dhanyawad 🙏</div></body></html>`, bal:run, name:p.name||code, phone:String((p.phones||p.phone||"")).split(/[,/ ]+/)[0]||"" };
+}
+async function wsLedgerPrint(code){ busy(true,"Print…"); try{ const o=await wsLedgerHTML(code); busy(false); printHTML(o.html); }catch(e){ busy(false); toast(e.message); } }
+async function wsLedgerShare(code){ busy(true,"Ledger PDF ban raha hai…");
+try{ const o=await wsLedgerHTML(code); const res=await gsRun("ledgerPdf",["Ledger "+o.name+" "+todayStr(), o.html]); busy(false);
+const digits=String(o.phone||"").replace(/\D/g,""); const ph=digits.length===10?"91"+digits:digits; const bal=o.bal;
+const msg="Namaste 🙏 "+o.name+" ji,\nBansal Sales Corporation ki taraf se aapka ledger attached hai.\n\n"+(bal>=0?"Outstanding: ":"Aapka advance: ")+money(Math.abs(bal))+"\nDhanyawad 🙏";
+const linkMsg="Namaste 🙏 "+o.name+" ji,\nBansal Sales Corporation ki taraf se aapka ledger:\n\n📄 Ledger PDF: "+res.url+"\n\n"+(bal>=0?"Outstanding: ":"Aapka advance: ")+money(Math.abs(bal))+"\nDhanyawad 🙏";
+let file=null; try{ if(res.b64&&window.File){ const bin=atob(res.b64); const arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i); file=new File([arr],(res.name||"Ledger.pdf"),{type:"application/pdf"}); } }catch(_e){ file=null; }
+const canShare=!!(file&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}));
+window._waL={file, msg, linkMsg, ph, url:res.url, name:o.name};
+openModal("📲 Ledger WhatsApp par bhejo — "+o.name, `<div class="muted" style="margin-bottom:.8rem">${bal>=0?"Outstanding":"Advance"}: <b>${money(Math.abs(bal))}</b> · ${esc(o.phone||"number nahi")}</div>
+${canShare?`<button class="btn" style="width:100%;background:#25D366;margin-bottom:.6rem;justify-content:center" onclick="waLedgerShare()">📲 WhatsApp par PDF bhejo (seedha file)</button><p class="muted" style="font-size:.75rem;margin:0 0 .8rem">Share sheet → WhatsApp → <b>${esc(o.name)}</b> ka contact → PDF attach.</p>`:`<p class="muted" style="font-size:.78rem;margin:0 0 .8rem">Is device par seedha file-share nahi (phone par chalta hai). PDF download karke attach karo, ya link wala message bhejo.</p>`}
+<div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="btn ghost small" onclick="waLedgerDownload()">⬇ PDF download</button><button class="btn ghost small" onclick="waLedgerLink()">🔗 Link wala message bhejo</button></div>`);
+}catch(e){ busy(false); toast("PDF nahi bana: "+e.message); } }
 /* ============================ PRINT (A5 landscape, Original | Duplicate) ============================ */
 async function wsCancelPay(pno, code){ // v51: payment cancel ab ledger se (Recent list hata di)
 if(!confirm(pno+" cancel karna hai? Ledger se hat jayegi.")) return;
@@ -1655,5 +1696,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v52.1 — dead stock PDF filters";
+window._WS_BUILD="WS v53 — ledger layout + share";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
