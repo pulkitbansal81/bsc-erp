@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v46 — Supabase (dead stock tag)";
+const SERVER_BUILD = "srv sb-v47 — Supabase (ziva ims list)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1689,6 +1689,22 @@ Deno.serve(async (req) => {
     if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
     try { const items = await zivaStock(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 8); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
     catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+  }
+  if (req.method === "GET" && url.searchParams.get("fn") === "zims") { // v118: Ziva — IMS band list (red/yellow/green/purple) category-wise
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try {
+      const band = S(url.searchParams.get("band") || "red").toLowerCase();
+      const L = (await wsRpc("ws_ims_data", {})) as Record<string, unknown>[];
+      const out = (L || []).filter((i) => i.ims !== false).map((i) => {
+        const adc = Number(i.adc) || 0, lead = Number(i.lead) || 0, sf = Number(i.sf) || 0, mx = adc > 0 && lead > 0 && sf > 0 ? adc * lead * sf : 0;
+        const avail = (Number(i.closing) || 0) - (Number(i.reserved) || 0) + (Number(i.transit) || 0); const pct = mx > 0 ? avail / mx * 100 : null;
+        const b = pct === null ? "none" : pct < 33 ? "red" : pct < 66 ? "yellow" : pct <= 100 ? "green" : "purple";
+        return { code: S(i.code), name: S(i.name), cat: S(i.cat_name), closing: Number(i.closing) || 0, transit: Number(i.transit) || 0, max: Math.round(mx * 100) / 100, pct: pct === null ? null : Math.round(pct), band: b, suggest: mx > 0 ? Math.max(0, Math.ceil(mx - avail)) : 0, days: adc > 0 ? Math.floor(((Number(i.closing) || 0) - (Number(i.reserved) || 0)) / adc) : null };
+      }).filter((x) => band === "all" || x.band === band).sort((a, b) => a.cat.localeCompare(b.cat) || (a.pct ?? 999) - (b.pct ?? 999));
+      return new Response(JSON.stringify({ ok: true, band, items: out }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    } catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
   }
   if (req.method === "GET" && url.searchParams.get("fn") === "imssnap") { // v102: nightly IMS snapshot (backup workflow se)
     const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
