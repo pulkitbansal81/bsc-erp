@@ -5015,7 +5015,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v118 — ledger: sticky search + Share ledger PDF (item detail)";
+window._BUILD = "BUILD v119 — staff Stock (wholesale) lite view";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v48 — Supabase (ledger share)";
+const SERVER_BUILD = "srv sb-v49 — Supabase (staff stock lite)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1247,6 +1247,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "estWsItems": return D.items.map((i) => ({ code: i.code, name: i.name, cat: i.category_code, sp1: i.sp1, sp2: i.sp2, special: false, unit: i.unit, review: false, ppb: 4 }));
     case "wsPartiesLite": return D.parties.map((p) => ({ code: p.code, name: p.name, ptype: p.ptype }));
     case "estWsCats": return D.cats.map((c) => ({ code: c.code, name: c.name, ppb: c.pcs_per_box }));
+    case "estWsStockLite": return { cats: D.cats, whs: D.whs, stock: D.stock, items: D.items.map((i) => ({ code: i.code, name: i.name, category_code: i.category_code, unit: i.unit, status: "Active" })), parties: [], vouchers: [], payments: [], expenses: [], balances: [], perms: { tabs: ["stock"], rights: [] }, lite: true };
     case "estWsSoInfo": return [];
     case "wsCashbookRange": { const from = S(args?.[0]), to = S(args?.[1]);
       const entries = [...D.payments.filter((p) => p.source === "Cash" && S(p.pdate) >= from && S(p.pdate) <= to).map((p) => ({ d: p.pdate, t: hhmm(p.created_at), kind: p.direction, who: p.party_name, detail: p.notes, by: p.created_by, amount: p.amount, ref: p.pno, src: "ws_pay" })),
@@ -1522,6 +1523,12 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPartiesLite": return await wsRpc("ws_parties_lite", {}); // v72: koi bhi logged-in (sampling → SO dealer chunne ke liye)
       case "wsSampMapAll": return await wsRpc("ws_samp_map_all", {}); // v84
       case "estWsCats": return await wsRpc("ws_cats_lite", {}); // v94: sampling sheet category dropdown
+      case "estWsStockLite": { // v119: staff (bina wholesale rights) ke liye stock view — naam + batchwise closing, koi rate/ledger nahi
+        const [cats, items, whs, stock] = await Promise.all([wsSel("ws_categories"), wsSel("ws_items", "code", 5000), wsSel("ws_warehouses"), wsRpc("ws_stock", {})]);
+        return { cats, whs, stock,
+          items: (items as Record<string, unknown>[]).filter((i) => S(i.status) !== "Inactive").map((i) => ({ code: i.code, name: i.name, category_code: i.category_code, unit: i.unit, status: i.status, photo_url: i.photo_url, dead: i.dead, pcs_per_box: i.pcs_per_box, finish: i.finish })),
+          parties: [], vouchers: [], payments: [], expenses: [], balances: [], perms: { tabs: ["stock"], rights: [] }, lite: true, srv: SERVER_BUILD };
+      }
       case "wsSampMapSet": return await wsRpc("ws_samp_map_set", { p_rows: args?.[0] || [], p_by: ur.name });
       case "sampWsSo": { // v72: sampling sheet → wholesale Sales Order
         const v = { ...((args?.[2] || {}) as Record<string, unknown>), created_by: ur.name };

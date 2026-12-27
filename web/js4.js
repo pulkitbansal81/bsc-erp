@@ -847,15 +847,24 @@ ${list.map(v=>{let tq=0;(v.items||[]).forEach(i=>tq+=num(i.qty)); return `<tr><t
 }
 /* ============================ STOCK (Busy-style: Category → Items → Item Ledger) ============================ */
 function wsOpeningOf(item){ return ((WS&&WS.stock)||[]).filter(s=>s.item_code===item).reduce((a,s)=>a+num(s.opening_qty),0); }
+/* v119: staff lite stock view — WS ko lite data se bharo (in users ke paas wholesale WS waise bhi nahi hota) */
+function wsIsLite(){ return !!(window.WS && WS.lite); }
+async function wsLiteLoadData(force){ if(window.WS && WS.lite && !force) return; busy(true,"Stock…"); try{ window.WS=await gsRun("estWsStockLite",[]); wsSortMasters(); }catch(e){ toast(e.message); } busy(false); render(); }
+function vWsStockLite(){ if(!window.WS || !WS.lite){ wsLiteLoadData(); return `<div class="card muted">Stock load ho raha hai…</div>`; }
+return `<div class="toolbar" style="margin-bottom:.4rem"><button class="btn small ghost" onclick="wsLiteLoadData(true)">⟳ Reload</button><span class="muted" style="font-size:.76rem;align-self:center">Wholesale godown stock — batchwise closing</span></div>${wsStockView()}`; }
+function wsLiteBatches(code){ const i=wsItemByCode(code)||{}; const rows=((WS&&WS.stock)||[]).filter(s=>s.item_code===code && num(s.qty)!==0).sort((a,b)=>wsNatCmp(a.batch||"",b.batch||"")); const tot=rows.reduce((a,s)=>a+num(s.qty),0); const whN=w=>((WS.whs||[]).find(x=>x.code===w)||{}).name||w; const multi=new Set(rows.map(r=>r.warehouse_code)).size>1;
+openModal(i.name||code, `${i.photo_url?`<img src="${esc(i.photo_url)}" style="max-width:100%;max-height:40vh;border-radius:8px;display:block;margin:0 auto .5rem">`:""}<div class="muted">${esc(wsCatName(i.category_code))}${i.dead?' · <span class="pill p-bad" style="font-size:.6rem">DEAD</span>':''}</div>
+<div class="tbl-wrap" style="margin-top:.5rem"><table><tr><th>Batch</th>${multi?'<th>Godown</th>':''}<th class="r">Closing</th></tr>${rows.map(r=>`<tr><td>${esc(r.batch||"(no batch)")}</td>${multi?`<td class="muted">${esc(whN(r.warehouse_code))}</td>`:''}<td class="r"><b>${q2(r.qty)}</b></td></tr>`).join("")||`<tr><td colspan="3" class="muted">Stock nahi</td></tr>`}<tr style="border-top:2px solid var(--brand)"><td><b>TOTAL</b></td>${multi?'<td></td>':''}<td class="r"><b>${q2(tot)} ${esc(i.unit||"Box")}</b></td></tr></table></div>
+<div style="margin-top:.6rem">${i.photo_url?`<button class="btn small dark" onclick="closeModal();wsPicShare(['${code}'])">📤 Share photo</button>`:""}</div>`); }
 function wsStockView(){
 const cat=window._wsCat||"", item=window._wsStItem||"";
-if(item) return wsItemLedgerPage(item);
+if(item){ if(wsIsLite()){ window._wsStItem=""; setTimeout(()=>wsLiteBatches(item),0); } else return wsItemLedgerPage(item); }
 if(cat){
 const q=(window._wsStQ||"").toLowerCase();
 const items=wsItems().filter(i=>i.category_code===cat && (!q || (i.name+" "+i.code).toLowerCase().includes(q)));
 let tO=0,tC=0;
 const rows=items.map(i=>{ const o=wsOpeningOf(i.code), c=wsStockOf(i.code); tO+=o; tC+=c;
-return `<tr class="click" onclick="window._wsStItem='${i.code}';render()"><td>${wsPicBtn(i)}</td><td><b>${esc(i.name)}</b>${i.dead?' <span class="pill p-bad" style="font-size:.6rem">DEAD</span>':''}</td><td class="r">${i.sp1==null?"—":money(i.sp1)}${i.sp2!=null?' / '+money(i.sp2):''}</td><td>${esc(i.code)}</td><td class="r">${o?q2(o):""}</td><td class="r" style="${c<0?'color:var(--bad)':''}"><b>${q2(c)}</b></td></tr>`; }).join("");
+return `<tr class="click" onclick="window._wsStItem='${i.code}';render()"><td>${wsPicBtn(i)}</td><td><b>${esc(i.name)}</b>${i.dead?' <span class="pill p-bad" style="font-size:.6rem">DEAD</span>':''}</td>${wsIsLite()?'':`<td class="r">${i.sp1==null?"—":money(i.sp1)}${i.sp2!=null?' / '+money(i.sp2):''}</td>`}<td>${esc(i.code)}</td>${wsIsLite()?'':`<td class="r">${o?q2(o):""}</td>`}<td class="r" style="${c<0?'color:var(--bad)':''}"><b>${q2(c)}</b></td></tr>`; }).join("");
 const nPic=items.filter(i=>i.photo_url).length;
 return `<button class="btn small ghost" onclick="window._wsCat='';window._wsStQ='';render()">← Categories</button>
 <div class="card" style="margin-top:.5rem">
@@ -863,9 +872,9 @@ return `<button class="btn small ghost" onclick="window._wsCat='';window._wsStQ=
 <input id="ws-stq" placeholder="Search here…" value="${esc(window._wsStQ||'')}" oninput="window._wsStQ=this.value;window._refocusId=this.id;render()" style="max-width:240px">
 ${nPic?`<button class="btn small dark" title="Is category ke sab items ki photos (naam ke saath) WhatsApp par" onclick="wsPicShare(${JSON.stringify(items.filter(i=>i.photo_url).map(i=>i.code)).replace(/"/g,'&quot;')},'${esc(wsCatName(cat))}')">📷 Share all pics (${nPic})</button>`:''}
 <button class="btn small" title="Catalog PDF — photo + naam (+ qty agar chaho)" onclick="wsCatPdfAsk('${cat}')">📄 Share PDF</button></div>
-<div class="tbl-wrap"><table><tr><th></th><th>Item Name</th><th class="r">Sale Rate (P1/P2)</th><th>Itemcode</th><th class="r">Opening</th><th class="r">Closing</th></tr>
+<div class="tbl-wrap"><table><tr><th></th><th>Item Name</th>${wsIsLite()?'':'<th class="r">Sale Rate (P1/P2)</th>'}<th>Itemcode</th>${wsIsLite()?'':'<th class="r">Opening</th>'}<th class="r">Closing</th></tr>
 ${rows||'<tr><td colspan="6" class="muted">Koi item nahi.</td></tr>'}
-<tr style="border-top:2px solid var(--brand)"><td></td><td><b>TOTAL (${items.length} items)</b></td><td></td><td></td><td class="r"><b>${tO}</b></td><td class="r"><b>${tC}</b></td></tr>
+<tr style="border-top:2px solid var(--brand)"><td></td><td><b>TOTAL (${items.length} items)</b></td>${wsIsLite()?'':'<td></td>'}<td></td>${wsIsLite()?'':`<td class="r"><b>${tO}</b></td>`}<td class="r"><b>${tC}</b></td></tr>
 </table></div></div>`;
 }
 let gO=0,gC=0;
@@ -889,7 +898,7 @@ ${hits.map(i=>{const c=wsStockOf(i.code); return `<tr class="click" onclick="win
 window._wsPicTotal=null;
 return `<div class="card"><div class="section-h"><h3>🗃 Stock Ledger — category chuno</h3><div class="ln"></div>
 <input id="ws-gstq" autocomplete="off" placeholder="🔍 Item search (kuch akshar)…" value="" oninput="window._wsStGlobalQ=this.value;window._refocusId=this.id;render()" style="max-width:240px">
-<button class="btn small" onclick="wsStockPDF()">⬇ Download PDF</button> <button class="btn small danger ghost" title="Dead stock list — category wise" onclick="wsDeadPdfAsk()">☠ Dead stock PDF (${wsItems().filter(i=>i.dead&&i.status!=="Inactive").length})</button>
+${wsIsLite()?'':'<button class="btn small" onclick="wsStockPDF()">⬇ Download PDF</button>'} <button class="btn small danger ghost" title="Dead stock list — category wise" onclick="wsDeadPdfAsk()">☠ Dead stock PDF (${wsItems().filter(i=>i.dead&&i.status!=="Inactive").length})</button>
 <button class="btn small ghost" onclick="wsOpenOpening()">＋ Opening stock</button></div>
 <div class="tbl-wrap"><table><tr><th>Itemlist (Category)</th><th>Desc</th><th class="r">Opening Balance</th><th class="r">Closing Balance</th></tr>
 ${catRows||'<tr><td colspan="4" class="muted">Pehle Masters mein categories banao.</td></tr>'}
@@ -1696,5 +1705,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v53 — ledger layout + share";
+window._WS_BUILD="WS v54 — staff stock lite";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
