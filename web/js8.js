@@ -3,7 +3,7 @@
    Max Level = ADC × Lead days (category) × Safety Factor · Available% = (Closing − SO reserved + PO transit) ÷ Max
    Bands: 🔴 <33 · 🟡 33–66 · 🟢 66–100 · 🟣 >100 · ⚪ setup baaki. Nightly snapshot → 15-din trend strip → SF review.
    Reorder → supplier-wise PO (existing PO module). Sab READ-ONLY except: lead/supplier/ADC/SF edits (Admin), Create PO. */
-window._IMS_BUILD = "IMS v1.5";
+window._IMS_BUILD = "IMS v1.6";
 window._imsTab = window._imsTab || "dash";
 const IMS_B = { red: ["🔴", "Critical (<33%)", "#FDE2E2"], yellow: ["🟡", "Reorder (33–66%)", "#FFF3BF"], green: ["🟢", "Healthy (66–100%)", "#E3F6E5"], purple: ["🟣", "Overstock (>100%)", "#EBE3F7"], none: ["⚪", "Setup baaki", "#F1F3F6"] };
 
@@ -20,8 +20,8 @@ function imsPct(i) { const m = imsMax(i); return m > 0 ? imsAvailQty(i) / m * 10
 function imsBand(i) { const p = imsPct(i); if (p === null) return "none"; return p < 33 ? "red" : p < 66 ? "yellow" : p <= 100 ? "green" : "purple"; }
 function imsDaysLeft(i) { return num(i.adc) > 0 ? Math.max(0, Math.floor((num(i.closing) - num(i.reserved)) / num(i.adc))) : null; }
 function imsAll() { return (window._IMS || []).filter(i => i.ims !== false); } // v1.3: item-level IMS flag
-function imsRows() {
-  const L = imsAll(); const q = String(window._imsQ || "").trim().toLowerCase(), cat = window._imsCat || "", band = window._imsBand || "";
+function imsRows() { // band filter sirf Dashboard par (v1.6 fix: Setup/Reorder mein list khaali ho jaati thi)
+  const L = imsAll(); const q = String(window._imsQ || "").trim().toLowerCase(), cat = window._imsCat || "", band = window._imsTab === "dash" ? (window._imsBand || "") : "";
   return L.filter(i => (!cat || i.cat === cat) && (!q || (i.name + " " + i.code).toLowerCase().includes(q)) && (!band || imsBand(i) === band));
 }
 function imsStrip(i) { const s = String(i.strip || ""); if (!s) return '<span class="muted" style="font-size:.7rem">—</span>'; const col = { r: "#E5484D", y: "#E6B800", g: "#2E9E4F", p: "#8E5BD1", n: "#C9CED6" }; return `<span title="Last ${s.length} din (purana → aaj)" style="display:inline-flex;gap:1px">${s.split("").map(c => `<i style="display:inline-block;width:6px;height:12px;border-radius:1px;background:${col[c] || "#C9CED6"}"></i>`).join("")}</span>`; }
@@ -49,6 +49,7 @@ function imsDash() {
   <select onchange="window._imsCat=this.value;render()" style="max-width:240px"><option value="">— Sab categories —</option>${imsCatOpts2(window._imsCat || "")}</select>
   <input id="ims-q" placeholder="Item search…" value="${esc(window._imsQ || "")}" oninput="window._imsQ=this.value;window._refocusId=this.id;render()" style="max-width:220px">
   <label class="rad" style="margin:0"><input type="checkbox" ${window._imsNoTransit ? "checked" : ""} onchange="window._imsNoTransit=this.checked;render()" style="width:auto"> Transit mat gino</label>
+  ${window._imsBand ? `<button class="btn small ghost" onclick="window._imsBand='';render()">✖ Band filter hatao (${IMS_B[window._imsBand][0]})</button>` : ""}
   <span class="muted" style="font-size:.75rem;margin-left:auto">Avail% = (Closing − SO reserved ${window._imsNoTransit ? "" : "+ PO transit"}) ÷ Max · Max = ADC × Lead × SF</span></div>
   <div class="tbl-wrap" style="max-height:70vh;overflow:auto;margin-top:.5rem"><table><thead style="position:sticky;top:0;z-index:2"><tr><th></th><th></th><th>Item</th><th>Category</th><th class="r">Closing</th><th class="r" title="Open Sales Orders">Resv</th><th class="r" title="Open PO qty">Transit</th><th class="r">Max</th><th class="r">Avail%</th><th class="r" title="(Closing − Resv) ÷ ADC">Days left</th><th class="r">30d out</th><th class="r">ADC</th><th class="r">Lead</th><th class="r">SF</th><th>15-din</th></tr></thead>
   <tbody>${rows.map(i => { const b = imsBand(i), p = imsPct(i), m = imsMax(i), dl = imsDaysLeft(i); return `<tr class="click" style="background:${IMS_B[b][2]}" onclick="imsItemView('${i.code}')"><td>${IMS_B[b][0]}</td><td>${imsThumb(i.code)}</td><td><b>${esc(i.name)}</b>${i.ponos ? ` <span class="muted" style="font-size:.7rem">PO: ${esc(i.ponos)}</span>` : ""}</td><td class="muted">${esc(i.cat_name)}</td><td class="r">${qn(i.closing)}</td><td class="r muted">${num(i.reserved) ? qn(i.reserved) : ""}</td><td class="r">${num(i.transit) ? qn(i.transit) : ""}</td><td class="r">${m ? qn(m) : "—"}</td><td class="r"><b>${p === null ? "—" : Math.round(p) + "%"}</b></td><td class="r" style="${dl !== null && dl <= num(i.lead) ? "color:var(--bad);font-weight:700" : ""}">${dl === null ? "—" : dl}</td><td class="r">${qn(i.out30)}</td><td class="r">${i.adc == null ? "—" : qn(i.adc)}</td><td class="r">${i.lead == null ? "—" : qn(i.lead)}</td><td class="r">${i.sf == null ? "—" : qn(i.sf)}</td><td>${imsStrip(i)}</td></tr>`; }).join("") || `<tr><td colspan="15" class="muted">Koi item nahi.</td></tr>`}</tbody></table></div></div>`;
