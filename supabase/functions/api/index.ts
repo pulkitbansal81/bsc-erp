@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v50 — Supabase (cancel approvals)";
+const SERVER_BUILD = "srv sb-v51 — Supabase (sheet archive)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1495,6 +1495,8 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
   if (fn === "ledgerPdf") {
     try { const ur0 = await userRec(ctx.u); await accessLog(ctx.u, ur0.name, ur0.role, "ledger_pdf", S(args?.[0]), 1, ctx.imp); } catch (_) { /* */ }
   }
+  if (fn === "archiveSummary") { await requireOwner(ctx); return await wsRpc("sheet_archive_summary", {}); } // v121
+  if (fn === "archiveRows") { await requireOwner(ctx); return await wsRpc("sheet_archive_rows", { p_sheet: S(args?.[0]), p_tab: S(args?.[1]), p_q: S(args?.[2]), p_limit: Number(args?.[3]) || 500, p_offset: Number(args?.[4]) || 0 }); }
   if (fn === "readSched" || fn === "appendSched" || fn === "updateSched") await requireOwner(ctx);
   // ---- Cheque Register (Admin / CRM / Accountant) ----
   if (fn === "chqRegister") { await requireRole(ctx, /crm|account|^ea$|executive/i, "Cheque Register"); return await wsRpc("cheque_register", { p_from: args?.[0] || null, p_to: args?.[1] || null }); }
@@ -1737,6 +1739,22 @@ Deno.serve(async (req) => {
     if ((await getProp("DECOY_MODE")) === "1") return new Response(JSON.stringify({ ok: true, items: [] }), { headers: { ...CORS, "Content-Type": "application/json" } });
     try { const items = await zivaPics(S(url.searchParams.get("q")), Number(url.searchParams.get("n")) || 6); return new Response(JSON.stringify({ ok: true, items }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
     catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
+  }
+  if (req.method === "POST" && url.searchParams.get("fn") === "zarchive") { // v121: Apps Script → sheet rows archive (key)
+    const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
+    if (!key || url.searchParams.get("key") !== key) return new Response(JSON.stringify({ ok: false, err: "no" }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    try {
+      const b = await req.json();
+      const sid = S(b.sheet_id), sname = S(b.sheet_name), tab = S(b.tab); if (!sid || !tab) throw new Error("sheet_id/tab?");
+      const rows = (b.rows || []) as { n: number; v: unknown[] }[];
+      if (rows.length) {
+        const recs = rows.map((r) => ({ sheet_id: sid, sheet_name: sname, tab, row_no: Number(r.n), vals: r.v }));
+        for (let i = 0; i < recs.length; i += 500) { const { error } = await SB.from("sheet_archive").upsert(recs.slice(i, i + 500), { onConflict: "sheet_id,tab,row_no" }); if (error) throw new Error(error.message); }
+      }
+      if (b.meta) { const m = b.meta as Record<string, unknown>; const { error } = await SB.from("sheet_archive_meta").upsert({ sheet_id: sid, tab, sheet_name: sname, sheet_rows: Number(m.rows) || 0, sheet_cols: Number(m.cols) || 0, header: m.header || [], done: !!m.done, updated_at: new Date().toISOString() }, { onConflict: "sheet_id,tab" }); if (error) throw new Error(error.message); }
+      const { count } = await SB.from("sheet_archive").select("id", { count: "exact", head: true }).eq("sheet_id", sid).eq("tab", tab);
+      return new Response(JSON.stringify({ ok: true, archived: count || 0 }), { headers: { ...CORS, "Content-Type": "application/json" } });
+    } catch (e) { return new Response(JSON.stringify({ ok: false, err: S((e as Error).message) }), { headers: { ...CORS, "Content-Type": "application/json" } }); }
   }
   if (req.method === "POST" && url.searchParams.get("fn") === "zpicimport") { // v96.1: Apps Script photo/attrs import
     const key = (await getProp("ZIVA_KEY")) || (await getProp("DECOY_KEY"));
