@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v45 — Supabase (premium dealers)";
+const SERVER_BUILD = "srv sb-v46 — Supabase (dead stock tag)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -367,7 +367,7 @@ async function wsPermsOf(ur: { name: string; role: string }, username: string): 
 }
 // fn → zaroori tab (write/sensitive routes); baaki routes sirf module access
 const WS_FN_TAB: Record<string, string> = {
-  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPicSend: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsItemPhoto: "masters", wsItemAttrs: "masters", wsPhotoPending: "masters", wsPhotoPendingSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
+  wsLedgerMark: "ledger", wsBatchSplit: "stock", wsPicSend: "stock", wsPayEdit: "cashbook", wsExpEdit: "cashbook", wsRowGet: "cashbook", wsItemMerge: "masters", wsItemReviewOk: "masters", wsPpbSet: "masters", wsKitSet: "masters", wsDeadSet: "masters", wsItemPhoto: "masters", wsItemAttrs: "masters", wsPhotoPending: "masters", wsPhotoPendingSet: "masters", wsMasterSave: "masters", wsItemDelete: "masters", wsCatDelete: "masters", wsPricesSet: "masters", wsPartyDelete: "masters",
   wsHoldConvert: "sale", wsDispatch: "pending", wsSoTag: "sorder",
   wsPay: "payments", wsPayBatch: "payments", wsPayCancel: "payments",
   wsExp: "expense", wsExpCancel: "expense", wsListAdd: "expense",
@@ -407,7 +407,7 @@ async function requireWholesale(ctx: Ctx, fn = "", args: unknown[] = []) {
   if (fn === "wsBatchSplit" && !wsHasRight(perms.rights, "stock.split")) throw new Error("Batch split ka right nahi hai");
   if ((fn === "wsItemMerge" || fn === "wsItemReviewOk") && !wsHasRight(perms.rights, "item.merge")) throw new Error("Item merge ka right nahi hai");
   if (fn === "wsPpbSet" && !wsHasRight(perms.rights, S(args?.[0]) === "cat" ? "cat.edit" : "item.edit")) throw new Error("Edit ka right nahi hai");
-  if (fn === "wsKitSet" && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
+  if ((fn === "wsKitSet" || fn === "wsDeadSet") && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
   if ((fn === "wsItemPhoto" || fn === "wsItemAttrs" || fn === "wsPhotoPendingSet") && !wsHasRight(perms.rights, "item.edit")) throw new Error("Item edit ka right nahi hai");
   if (fn === "wsPricesSet") throw new Error("Price Excel upload sirf Admin ke liye hai");
   if (fn === "wsMasterSave" && S(args?.[0]) === "item" && (args?.[1] as Record<string, unknown>)?.purchase_price !== undefined) { const o = args?.[1] as Record<string, unknown>; delete o.purchase_price; } // non-admin purchase price nahi badal sakta
@@ -1269,7 +1269,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsGpayReport": return [];
     case "wsVoucherGet": return null; case "wsVouchersRange": return [];
     case "wsAnalytics": return { dealers: [], lines: [], months: [], dow: [], by_user: [], dormant: [], receipts_in: 0, payments_out: 0, outstanding: 0 };
-    case "wsIms": return []; case "wsImsSet": case "wsImsAdc": case "wsImsSnapshot": return { n: 0 };
+    case "wsIms": return []; case "wsImsSet": case "wsImsAdc": case "wsImsSnapshot": case "wsDeadSet": return { n: 0 };
     case "wsPermsAll": return {};
     case "wsSoInfo": case "wsPoInfo": return null;
   }
@@ -1567,6 +1567,7 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsJournalCancel": { await requireOwner(ctx); return await wsRpc("ws_journal_cancel", { p_jno: S(args?.[0]), p_by: ur.name }); }
       case "wsItemUsage": return await wsRpc("ws_item_usage", { p_code: S(args?.[0]) }); // v82
       case "wsKitSet": return await wsRpc("ws_kit_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v94 (item.edit)
+      case "wsDeadSet": return await wsRpc("ws_dead_set", { p_rows: args?.[0] || [], p_by: ur.name }); // v116 (item.edit)
       case "wsItemPhoto": return await wsItemPhoto(S(args?.[0]), S(args?.[1]), ur.name); // v96: item photo → Storage (null/"" = remove)
       case "wsPhotoPending": return await picPendingGet(); // v96.1
       case "wsPhotoPendingSet": return await wsPhotoPendingSet(Number(args?.[0]), S(args?.[1]), ur.name);

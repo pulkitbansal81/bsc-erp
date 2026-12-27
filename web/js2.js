@@ -5015,7 +5015,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v115 — GP by product / client (Analytics)";
+window._BUILD = "BUILD v116 — dead stock tag (Item Master + bulk)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
