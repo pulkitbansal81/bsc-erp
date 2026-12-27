@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v49 — Supabase (staff stock lite)";
+const SERVER_BUILD = "srv sb-v50 — Supabase (cancel approvals)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -374,7 +374,7 @@ const WS_FN_TAB: Record<string, string> = {
   wsGpayReport: "payments", wsCashbook: "cashbook", wsCashbookRange: "cashbook", wsCashOpening: "cashbook",
   wsPartyLedger: "ledger",
   wsAnalytics: "analytics", // v105 (Admin)
-  wsVoucherGet: "ledger", wsVouchersRange: "ledger", wsPartyVouchers: "ledger", // v107 (ledger tab sabke paas; data = same vouchers)
+  wsVoucherGet: "ledger", wsVouchersRange: "ledger", wsPartyVouchers: "ledger", wsCancelReqs: "sale", wsCancelDecide: "approvals", // v107 (ledger tab sabke paas; data = same vouchers)
   wsIms: "ims", wsImsSet: "ims", wsImsAdc: "ims", wsImsSnapshot: "ims", // v102
   wsPoCreate: "po", wsPoIssue: "po", wsPoFollowup: "po", wsPoReady: "po", wsPoCancel: "po", wsPoEditItems: "po", wsPoWeight: "po",
   wsTripCreate: "trips", wsTripPrice: "trips", wsTripBook: "trips", wsTripSlips: "trips", wsTripPrint: "trips", wsTripQc: "trips", wsTripProblem: "trips", wsTripClose: "trips", wsTripCancel: "trips", wsTripOtherItems: "trips",
@@ -1268,7 +1268,7 @@ async function decoyWs(fn: string, args: unknown[], ctx: Ctx): Promise<unknown> 
     case "wsPoList": case "wsTripList": case "wsReadyList": case "wsSampMapAll": case "wsItemUsage": case "wsPermsList": case "wsPhotoPending": return [];
     case "wsPicSend": return { sent: 0, skipped: 0 };
     case "wsGpayReport": return [];
-    case "wsVoucherGet": return null; case "wsVouchersRange": return []; case "wsPartyVouchers": return [];
+    case "wsVoucherGet": return null; case "wsVouchersRange": return []; case "wsPartyVouchers": return []; case "wsCancelReqs": return []; case "wsCancelDecide": return { ok: true };
     case "wsAnalytics": return { dealers: [], lines: [], months: [], dow: [], by_user: [], dormant: [], receipts_in: 0, payments_out: 0, outstanding: 0 };
     case "wsIms": return []; case "wsImsSet": case "wsImsAdc": case "wsImsSnapshot": case "wsDeadSet": return { n: 0 };
     case "wsPermsAll": return {};
@@ -1548,7 +1548,11 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "wsPermsSet": { await requireOwner(ctx); return await wsRpc("ws_perms_set", { p_user: S(args?.[0]), p_tabs: args?.[1] || [], p_rights: args?.[2] || [], p_by: ur.name }); }
       case "wsMasterSave": return await wsMasterSave(S(args?.[0]), (args?.[1] || {}) as Record<string, unknown>, ur.name);
       case "wsVoucher": { const v0 = (args?.[0] || {}) as Record<string, unknown>; wsGuardCreateDate(ur, v0); const r = await wsRpc("ws_post_voucher", { p_v: { ...v0, created_by: ur.name }, p_items: args?.[1] }); return r; }
-      case "wsCancel": return await wsRpc("ws_cancel_voucher", { p_vno: S(args?.[0]), p_by: ur.name });
+      case "wsCancel": { // v120: non-admin → sirf request (reason zaroori); Admin → seedha cancel
+        if (!isAdminRole(ur.role) && /^(SV|SR)/.test(S(args?.[0]))) return await wsRpc("ws_cancel_request", { p_vno: S(args?.[0]), p_reason: S(args?.[1]), p_by: ur.name }); // Sale / Sale Return → approval
+        return await wsRpc("ws_cancel_voucher", { p_vno: S(args?.[0]), p_by: ur.name }); }
+      case "wsCancelReqs": return await wsRpc("ws_cancel_requests_list", {});
+      case "wsCancelDecide": { if (!isAdminRole(ur.role)) throw new Error("Sirf Admin"); return await wsRpc("ws_cancel_decide", { p_id: Number(args?.[0]), p_approve: !!args?.[1], p_by: ur.name, p_note: S(args?.[2]) }); }
       case "wsEdit": { const v1 = (args?.[1] || {}) as Record<string, unknown>; await wsGuardEditDate(ur, S(args?.[0]), v1); return await wsRpc("ws_edit_voucher", { p_vno: S(args?.[0]), p_v: { ...v1 }, p_items: args?.[2] }); }
       case "wsDispatch": return await wsRpc("ws_set_dispatch", { p_vno: S(args?.[0]), p_status: S(args?.[1]), p_auto: S(args?.[2]), p_notes: S(args?.[3]) });
       case "wsHoldConvert": { const v1 = (args?.[1] || {}) as Record<string, unknown>; wsGuardCreateDate(ur, v1); return await wsRpc("ws_convert_hold", { p_hold: S(args?.[0]), p_v: { ...v1, created_by: ur.name }, p_items: args?.[2] }); }

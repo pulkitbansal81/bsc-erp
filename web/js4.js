@@ -80,7 +80,7 @@ if(!isAdmin() && !wsPerms().tabs.length) return `<div class="card empty">Wholesa
 if(!wsCan(window._wsTab)){ const first=wsPerms().tabs[0]||"dash"; window._wsTab=first; }
 const t=window._wsTab;
 const MENU=[["dash","▦ Dashboard"],["masters","⚙️ Masters"],["sale","🧾 Sale"],["po","📋 Purchase Orders"+(window._PO?(" ("+poCounts().all+")"):"")],["trips","🚚 Ready to Delivery"+(window._TR?(" ("+trCounts().open+")"):"")],["purchase","📥 Purchase"],["sreturn","↩ Sale Return"],["sorder","📝 Sales Orders ("+wsVouchers("HOLD").filter(v=>v.status==="Open").length+")"],["pending","🚚 Dispatch Status ("+wsVouchers("SALE").filter(v=>v.status==="Active"&&v.dispatch_status!=="Dispatched").length+")"],["payments","💰 Payments"],["stock","🗃 Stock"],["ims","📦 IMS"],["analytics","📈 Analytics"],["expense","💸 Expense"],["cashbook","📒 Daily Cash Book"],["ledger","📒 Ledgers"],["cheques","🏦 Cheque Register"],["approvals","✅ Approvals"+(()=>{ const n=((WS&&WS.payments)||[]).filter(p=>p.status==="Active"&&p.check_status!=="Approved"&&!(p.source==="Cash"&&p.direction!=="REBATE")).length; return n?" ("+n+")":""; })()]];
-const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="trips"?(window.wsTrips?wsTrips():"") : t==="rights"?wsRights() : t==="approvals"?(window.wsPayCheckSection?wsPayCheckSection():"") : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : t==="ims"?(window.wsIms?wsIms():"") : t==="analytics"?(window.wsAnalytics?wsAnalytics():"") : wsLedger();
+const body = t==="dash"?wsDash() : t==="masters"?wsMasters() : t==="purchase"?wsVoucherSection("PURCHASE") : t==="po"?(window.wsPO?wsPO():"") : t==="trips"?(window.wsTrips?wsTrips():"") : t==="rights"?wsRights() : t==="approvals"?(wsCancelReqSection()+(window.wsPayCheckSection?wsPayCheckSection():"")) : t==="sale"?wsSalePage() : t==="sreturn"?wsVoucherSection("SRETURN") : (t==="hold"||t==="sorder")?wsHolds() : t==="pending"?wsPending() : t==="stock"?wsStockView() : t==="payments"?wsPayments() : t==="expense"?wsExpense() : t==="cashbook"?wsCashbook() : t==="cheques"?(window.vCheques?vCheques():"") : t==="ims"?(window.wsIms?wsIms():"") : t==="analytics"?(window.wsAnalytics?wsAnalytics():"") : wsLedger();
 return `<style>
 .ws-sug{position:absolute;z-index:60;left:0;right:0;top:100%;background:#fff;border:1px solid #cdd;border-radius:8px;max-height:260px;overflow:auto;box-shadow:0 6px 18px #0003;display:none}
 .ws-sug-item{padding:.5rem .6rem;cursor:pointer;border-bottom:1px solid #eef;font-size:.9rem}
@@ -578,11 +578,26 @@ if(window._trPVctx && window.trCloseForm){ const c=window._trPVctx; window._trPV
 saveDone("wsv");
 }
 async function wsCancelV(vno){
-if(!confirm(vno+" cancel karna hai? Stock/ledger wapas adjust ho jayega.")) return;
-busy(true,"Cancelling…");
-try{ await gsRun("wsCancel",[vno]); busy(false); toast("Cancelled"); wsReload(); }
+const needsApproval=!isAdmin() && /^(SV|SR)/.test(vno); // v120: Sale / Sale Return cancel → Admin approval (reason zaroori)
+let reason="";
+if(needsApproval){ reason=(prompt(vno+" cancel ki request Admin ko jaayegi.\nReason likhna zaroori hai (kyun cancel?):")||"").trim(); if(reason.length<3) return toast("Reason ke bina request nahi jaayegi."); }
+else if(!confirm(vno+" cancel karna hai? Stock/ledger wapas adjust ho jayega.")) return;
+busy(true,needsApproval?"Request bhej rahe…":"Cancelling…");
+try{ await gsRun("wsCancel",[vno, reason]); busy(false); toast(needsApproval?"✓ Cancel request Admin ko gayi — approve hone par voucher cancel hoga":"Cancelled"); if(needsApproval){ window._wsCanReq=null; render(); } else wsReload(); }
 catch(e){ busy(false); toast(e.message); }
 }
+/* v120: Admin — voucher cancel requests (Approvals tab) */
+function wsCancelReqSection(){ const L=window._wsCanReq;
+if(L===undefined||L===null){ window._wsCanReq=false; gsRun("wsCancelReqs",[]).then(r=>{ window._wsCanReq=r||[]; render(); }).catch(()=>{ window._wsCanReq=[]; }); return `<div class="card muted">Cancel requests load…</div>`; }
+if(L===false) return `<div class="card muted">Cancel requests load…</div>`;
+const pend=L.filter(r=>r.status==="Pending"), done=L.filter(r=>r.status!=="Pending");
+const row=r=>`<tr><td>${esc(String(r.requested_at||"").slice(0,16).replace("T"," "))}</td><td><a href="javascript:void 0" onclick="wsViewVoucher('${esc(r.vno)}')"><b>${esc(r.vno)}</b></a><div class="muted" style="font-size:.7rem">${esc(r.vtype)}</div></td><td>${esc(r.party_name||"")}</td><td class="r">${money(r.amount)}</td><td><b>${esc(r.reason)}</b><div class="muted" style="font-size:.7rem">by ${esc(r.requested_by)}</div></td><td>${r.status==="Pending"?(isAdmin()?`<button class="btn small" style="background:var(--ok)" onclick="wsCancelDecide(${r.id},true)">✔ Approve (cancel)</button> <button class="btn small danger ghost" onclick="wsCancelDecide(${r.id},false)">✖ Reject</button>`:'<span class="pill p-warn">Pending</span>'):`<span class="pill ${r.status==="Approved"?"p-ok":"p-gray"}">${esc(r.status)}</span><div class="muted" style="font-size:.7rem">${esc(r.decided_by||"")} ${esc(String(r.decided_at||"").slice(0,10))}${r.decision_note?" · "+esc(r.decision_note):""}</div>`}</td></tr>`;
+return `<div class="card" style="margin-bottom:.6rem"><div class="section-h"><h3>🗑 Voucher cancel requests — pending (${pend.length})</h3><div class="ln"></div><button class="btn small ghost" onclick="window._wsCanReq=null;render()">⟳</button></div>
+<div class="muted" style="font-size:.76rem">CRM / Dispatch Manager ne Sale ya Sale Return cancel maanga — Approve karte hi voucher cancel (stock + ledger wapas).</div>
+<div class="tbl-wrap"><table><tr><th>Kab</th><th>Voucher</th><th>Party</th><th class="r">Amount</th><th>Reason</th><th></th></tr>${pend.map(row).join("")||'<tr><td colspan="6" class="muted">Koi pending request nahi 👍</td></tr>'}</table></div>
+${done.length?`<details style="margin-top:.5rem"><summary class="muted" style="cursor:pointer">Pichhle 60 din ke decided (${done.length})</summary><div class="tbl-wrap"><table>${done.map(row).join("")}</table></div></details>`:""}</div>`; }
+async function wsCancelDecide(id, ok){ let note=""; if(!ok){ note=prompt("Reject ka reason (optional):")||""; } else if(!confirm("Voucher cancel ho jaayega — stock/ledger wapas. Confirm?")) return;
+busy(true,"…"); try{ await gsRun("wsCancelDecide",[id, ok, note]); busy(false); toast(ok?"Cancelled ✓":"Rejected"); window._wsCanReq=null; if(ok) wsReload(); else render(); }catch(e){ busy(false); toast(e.message); } }
 function wsViewVoucher(vno){
 const v=((WS&&WS.vouchers)||[]).find(x=>x.vno===vno); if(!v){ wsVEnsure(vno).then(x=>{ if(x) wsViewVoucher(vno); else toast(vno+" nahi mila"); }); return; } // v107
 openModal(v.vno+" — "+v.vtype, `
@@ -899,7 +914,7 @@ window._wsPicTotal=null;
 return `<div class="card"><div class="section-h"><h3>🗃 Stock Ledger — category chuno</h3><div class="ln"></div>
 <input id="ws-gstq" autocomplete="off" placeholder="🔍 Item search (kuch akshar)…" value="" oninput="window._wsStGlobalQ=this.value;window._refocusId=this.id;render()" style="max-width:240px">
 ${wsIsLite()?'':'<button class="btn small" onclick="wsStockPDF()">⬇ Download PDF</button>'} <button class="btn small danger ghost" title="Dead stock list — category wise" onclick="wsDeadPdfAsk()">☠ Dead stock PDF (${wsItems().filter(i=>i.dead&&i.status!=="Inactive").length})</button>
-<button class="btn small ghost" onclick="wsOpenOpening()">＋ Opening stock</button></div>
+${isAdmin()?'<button class="btn small ghost" onclick="wsOpenOpening()">＋ Opening stock</button>':''}</div>
 <div class="tbl-wrap"><table><tr><th>Itemlist (Category)</th><th>Desc</th><th class="r">Opening Balance</th><th class="r">Closing Balance</th></tr>
 ${catRows||'<tr><td colspan="4" class="muted">Pehle Masters mein categories banao.</td></tr>'}
 <tr style="border-top:2px solid var(--brand)"><td><b>TOTAL</b></td><td></td><td class="r"><b>${gO}</b></td><td class="r"><b>${gC}</b></td></tr>
@@ -1355,7 +1370,7 @@ saveDone("wse");
 async function wsCancelExp(eno){ if(!confirm(eno+" cancel?")) return; busy(true,"…"); try{ await gsRun("wsExpCancel",[eno]); busy(false); window._wsCB=null; window._wsCBR=null; wsReload(); }catch(e){ busy(false); toast(e.message); } }
 
 /* ============================ RIGHTS (v57, Admin) ============================ */
-const WS_TAB_LABELS={analytics:"Analytics (sales)",ims:"IMS (inventory)",approvals:"Approvals (payments)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
+const WS_TAB_LABELS={analytics:"Analytics (sales)",ims:"IMS (inventory)",approvals:"Approvals (payments + cancel)",dash:"Dashboard",masters:"Masters",sale:"Sale",po:"Purchase Orders",trips:"Ready to Delivery",purchase:"Purchase",sreturn:"Sale Return",sorder:"Sales Orders",pending:"Dispatch Status",payments:"Payments",stock:"Stock",expense:"Expense",cashbook:"Cash Book",ledger:"Ledgers",cheques:"Cheque Register"};
 const WS_RIGHT_MASTERS=[["cat","Category"],["wh","Warehouse"],["item","Item master"],["party","Party master"],["stock","Stock"],["sale","Sale voucher"]]; // v78: stock.split · v86: sale.adjonly
 const WS_RIGHT_ACTS=[["add","Add"],["edit","Edit (item: prices bhi)"],["del","Delete"],["split","Batch split"],["merge","Merge"],["adjonly","Sirf Stock Adj A/c"]];
 window._wsRL2=null;
@@ -1705,5 +1720,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v54 — staff stock lite";
+window._WS_BUILD="WS v55 — cancel approvals";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
