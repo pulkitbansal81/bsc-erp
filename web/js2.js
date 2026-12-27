@@ -5015,7 +5015,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v117 — dead stock PDF (with/without photo)";
+window._BUILD = "BUILD v117.1 — dead stock PDF filters (size, qty, category)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

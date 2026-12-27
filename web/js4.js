@@ -969,13 +969,24 @@ if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
 const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fname; document.body.appendChild(a); a.click(); a.remove(); toast("PDF download ✓ ("+items.length+" items)");
 }catch(e){ busy(false); toast("PDF fail: "+e.message); } }
 /* ===== v117: DEAD STOCK PDF — category wise; with photo (grid) / without photo (table) ===== */
-function wsDeadPdfAsk(){ const n=wsItems().filter(i=>i.dead&&i.status!=="Inactive").length; if(!n) return toast("Koi item dead tag nahi hai (Item Master → ☠).");
-openModal("☠ Dead stock PDF", `<div class="muted" style="font-size:.85rem">${n} dead items · category wise</div>
-<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem"><button class="btn" onclick="wsDeadPdf(false)">📋 Without photo — category → item name + qty (table)</button><button class="btn dark" onclick="wsDeadPdf(true)">🖼 With photo — category → photo + item name + qty</button>
-<label class="rad" style="margin-top:.2rem"><input type="checkbox" id="wsdp-zero" style="width:auto"> Stock 0 wale bhi shamil karo</label></div>`); }
+function wsSizeOf(i){ const m=String(wsCatName(i.category_code)+" "+i.name).match(/(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)/); return m? (m[1]+"X"+m[2]).toUpperCase() : "—"; }
+function wsDeadPool(){ return wsItems().filter(i=>i.dead&&i.status!=="Inactive"); }
+function wsDeadFiltered(){ const F=window._wsdp||{}; const minQ=F.minq==null?0.01:num(F.minq); const sz=F.sizes||[], ct=F.cats||[];
+return wsDeadPool().filter(i=>num(wsStockOf(i.code))>=minQ && (!sz.length||sz.includes(wsSizeOf(i))) && (!ct.length||ct.includes(i.category_code)) && (!F.photoOnly||i.photo_url)); }
+function wsDeadPdfAsk(){ const pool=wsDeadPool(); if(!pool.length) return toast("Koi item dead tag nahi hai (Item Master → ☠).");
+window._wsdp=window._wsdp||{minq:0.01,sizes:[],cats:[],sort:"name"}; const F=window._wsdp; const sizes=[...new Set(pool.map(wsSizeOf))].sort(wsNatCmp); const cats=[...new Set(pool.map(i=>i.category_code))].sort((a,b)=>wsNatCmp(wsCatName(a),wsCatName(b)));
+const sel=wsDeadFiltered(); const chip=(on,label,fn)=>`<button class="btn small ${on?'':'ghost'}" style="padding:.1rem .5rem" onclick="${fn}">${esc(label)}</button>`;
+openModal("☠ Dead stock PDF", `<div class="muted" style="font-size:.85rem">${pool.length} dead items · filter ke baad <b>${sel.length}</b> items · ${q2(sel.reduce((s,i)=>s+num(wsStockOf(i.code)),0))} box</div>
+<div class="section-h" style="margin-top:.6rem"><h3>Filters</h3><div class="ln"></div></div>
+<div class="form-grid"><div><label>Qty is se kam mat dikhao</label><input type="number" step="any" min="0" value="${F.minq==null?0.01:F.minq}" onchange="window._wsdp.minq=this.value;wsDeadPdfAsk()" title="0 = stock 0 wale bhi; 0.01 = sirf in-stock; 10 = 10+ box wale"><div class="muted" style="font-size:.7rem">0 = sab (0 stock bhi) · 0.01 = sirf in-stock · 10 = 10+ box</div></div>
+<div><label>Sort</label><select onchange="window._wsdp.sort=this.value;wsDeadPdfAsk()"><option value="name" ${F.sort==="name"?'selected':''}>Naam A–Z</option><option value="qty" ${F.sort==="qty"?'selected':''}>Qty high → low</option></select></div>
+<div class="full"><label>Size <span class="muted" style="font-weight:400">(kuch bhi select nahi = sab)</span></label><div style="display:flex;gap:.3rem;flex-wrap:wrap">${sizes.map(z=>chip(F.sizes.includes(z), z+" ("+pool.filter(i=>wsSizeOf(i)===z).length+")", `wsDeadTog('sizes','${z}')`)).join("")}</div></div>
+<div class="full"><label>Category <span class="muted" style="font-weight:400">(kuch bhi select nahi = sab)</span></label><div style="display:flex;gap:.3rem;flex-wrap:wrap;max-height:120px;overflow:auto">${cats.map(c=>chip(F.cats.includes(c), wsCatName(c)+" ("+pool.filter(i=>i.category_code===c).length+")", `wsDeadTog('cats','${c}')`)).join("")}</div></div>
+<div class="full"><label class="rad" style="margin:0"><input type="checkbox" ${F.photoOnly?'checked':''} onchange="window._wsdp.photoOnly=this.checked;wsDeadPdfAsk()" style="width:auto"> Sirf photo wale items</label></div></div>
+<div style="display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem"><button class="btn" ${sel.length?'':'disabled'} onclick="wsDeadPdf(false)">📋 Without photo — category → item name + qty (table)</button><button class="btn dark" ${sel.length?'':'disabled'} onclick="wsDeadPdf(true)">🖼 With photo — category → photo + item name + qty</button></div>`); }
+function wsDeadTog(k,v){ const a=window._wsdp[k]; const i=a.indexOf(v); if(i>=0) a.splice(i,1); else a.push(v); wsDeadPdfAsk(); }
 async function wsDeadPdf(withPhoto){
-const incZero=!!($("wsdp-zero")||{}).checked;
-let items=wsItems().filter(i=>i.dead&&i.status!=="Inactive"&&(incZero||num(wsStockOf(i.code))>0)); if(!items.length){ return toast("Filter ke baad koi item nahi."); }
+let items=wsDeadFiltered(); const F=window._wsdp||{}; if(!items.length){ return toast("Filter ke baad koi item nahi."); }
 busy(true,"PDF…"); try{ await loadJsPDF(); }catch(e){ busy(false); return toast(e.message); }
 try{
 const { jsPDF }=window.jspdf; const doc=new jsPDF({unit:"mm",format:"a4"}); const W=210, M=10; let y=22, page=1;
@@ -987,7 +998,7 @@ const newPage=()=>{ foot(); doc.addPage(); page++; head(); y=22; };
 const catHead=(c,list)=>{ if(y>297-30) newPage(); doc.setFillColor(238,241,245); doc.rect(M,y,W-2*M,8,"F"); doc.setFont("helvetica","bold"); doc.setFontSize(10.5); doc.text(wsCatName(c)+"  ("+list.length+" items · "+q2(list.reduce((s,i)=>s+num(wsStockOf(i.code)),0))+" box)",M+2,y+5.5); y+=10; };
 const loadImg=u=>new Promise(r=>{ const im=new Image(); im.crossOrigin="anonymous"; im.onload=()=>r(im); im.onerror=()=>r(null); im.src=u; });
 head(); let n=0;
-for(const c of cats){ const list=byCat[c].sort((a,b)=>wsNatCmp(a.name,b.name)); catHead(c,list);
+for(const c of cats){ const list=byCat[c].sort((a,b)=>F.sort==="qty"? num(wsStockOf(b.code))-num(wsStockOf(a.code)) : wsNatCmp(a.name,b.name)); catHead(c,list);
  if(!withPhoto){ doc.setFontSize(9); doc.setFont("helvetica","bold"); doc.text("Item",M+2,y+4); doc.text("Qty",W-M-2,y+4,{align:"right"}); doc.setFont("helvetica","normal"); y+=6;
   for(const it of list){ if(y>297-14){ newPage(); catHead(c,list); } doc.setDrawColor(230); doc.line(M,y+5.5,W-M,y+5.5); doc.text(String(it.name).slice(0,70),M+2,y+4); doc.text(q2(wsStockOf(it.code))+" "+(it.unit||"Box"),W-M-2,y+4,{align:"right"}); y+=7; }
   y+=4; }
@@ -1644,5 +1655,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v52 — dead stock PDF";
+window._WS_BUILD="WS v52.1 — dead stock PDF filters";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
