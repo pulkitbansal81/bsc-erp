@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v51 — Supabase (sheet archive)";
+const SERVER_BUILD = "srv sb-v52 — Supabase (B2B native)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -972,6 +972,31 @@ async function wsPhotoPendingSet(ix: number, code: string, by: string) {
   } else { const src = decodeURIComponent(p.url.split("/" + PHOTO_BUCKET + "/")[1] || "").split("?")[0]; await SB.storage.from(PHOTO_BUCKET).remove([src]); }
   pend.splice(ix, 1); await picPendingSet(pend); memSet("picitems", undefined, 0); return { n: pend.length };
 }
+// ===== v122: B2B native =====
+const B2B_HDR: Record<string, string[]> = {
+  Visits: ["VisitID", "Date", "DealerName", "MA", "PlanComments", "Status", "Review", "NextAction", "NextFollowupDate", "HelpRequired", "Reason", "DoneAt", "CreatedBy", "CreatedAt"],
+  Sampling: ["SampID", "Date", "DealerName", "MA", "SamplesList", "Charges", "Comments", "TimeCommitDays", "Mode", "Status", "ApprovedBy", "ApprovedAt", "ListGivenBy", "ListGivenAt", "ReadyBy", "ReadyAt", "RTDBy", "RTDAt", "DispatchedBy", "DispatchedAt", "CreatedAt", "SheetItems", "SheetCreatedBy", "SheetCreatedAt", "SheetComments", "PartyCode"],
+  DealerReturns: ["DRID", "Date", "DealerName", "ItemsList", "Comments", "PostedBy", "CreatedAt"],
+  DealerList: ["Name", "Beat", "Potential", "Phone", "Notes", "CreatedBy", "CreatedAt"],
+  beats: ["Beats"], SampleSheet: ["Company", "DesignName", "Rate"],
+};
+function b2bTab(t: string) { if (!B2B_HDR[t]) throw new Error("Unknown B2B tab: " + t); return "B2B_" + t; }
+async function b2bVals(t: string): Promise<unknown[][]> { const hdr = B2B_HDR[t]; const rows = await selectAllRows("B2B_" + t); const out: unknown[][] = [hdr.slice()]; rows.forEach((r) => out.push(padRow(r.vals as unknown[], hdr.length))); return out; }
+async function b2bRead() {
+  const [visits, sampling, dreturns, dealers, beats, samplesheet] = await Promise.all([b2bVals("Visits"), b2bVals("Sampling"), b2bVals("DealerReturns"), b2bVals("DealerList"), b2bVals("beats"), b2bVals("SampleSheet")]);
+  return { visits, sampling, dreturns, dealers, beats, samplesheet };
+}
+async function b2bAddDealer(name: string, beat: string, potential: string, phone: string, by: string) {
+  name = name.trim(); beat = beat.trim().toUpperCase(); potential = potential.trim().toUpperCase();
+  if (!name) throw new Error("Dealer name missing"); if (!beat) throw new Error("Beat missing");
+  if (potential.length !== 1 || "ABCD".indexOf(potential) < 0) throw new Error("Potential A/B/C/D mein se chuno");
+  const dl = await selectAllRows("B2B_DealerList");
+  if (dl.some((r) => S((r.vals as unknown[])[0]).trim().toLowerCase() === name.toLowerCase())) throw new Error('Dealer "' + name + '" pehle se list mein hai');
+  await appendSimple("B2B_DealerList", [[name, beat, potential, phone.trim(), "", by, nowIST()]]);
+  const bt = await selectAllRows("B2B_beats"); let newBeat = false;
+  if (!bt.some((r) => S((r.vals as unknown[])[0]).trim().toUpperCase() === beat)) { await appendSimple("B2B_beats", [[beat]]); newBeat = true; }
+  return { ok: true, newBeat };
+}
 async function saveTaskFile(dataUrl: string, filename: string) {
   if (!dataUrl || dataUrl.indexOf(",") < 0) return { url: "" };
   return { url: await storageSave("task-attachments", filename || "file", dataUrl) };
@@ -1412,7 +1437,6 @@ function decoyExternal(fn: string, args: unknown[]): unknown {
 // ---------- bridge (purane Apps Script ke paas jo kaam abhi hai) ----------
 const BRIDGE_FNS: Record<string, 1> = {
   readDocs: 1, readTasks: 1, markTaskDone: 1,
-  readB2B: 1, appendB2B: 1, updateB2B: 1, addB2BDealer: 1, appendVisitsBulk: 1,
   readIMSItems: 1, appendIMSEntries: 1, readIMSDash: 1, imsCreateIndent: 1, imsSetIndentStatus: 1, imsCreatePO: 1, imsRecalcClosing: 1, imsUpdateADC: 1,
   ledgerPdf: 1,
 };
@@ -1650,6 +1674,12 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
     case "readZivaChats": return await readZivaChats();
     case "zivaSend": return await zivaSend(S(args?.[0]), S(args?.[1]), S(args?.[2] ?? ctx.u));
   }
+  // ---- v122: B2B native (erp_rows tabs B2B_*) ----
+  if (fn === "readB2B") return await b2bRead();
+  if (fn === "appendB2B") { const t = b2bTab(S(args?.[0])); const r = await appendRowDB(t, (args?.[1] as unknown[]) || []); return { id: r.id }; }
+  if (fn === "updateB2B") { const t = b2bTab(S(args?.[0])); const rid = await findRidById(t, S(args?.[1])); await updateCellsDB(t, rid, (args?.[2] as Record<string, unknown>) || {}, S(args?.[1])); return true; }
+  if (fn === "addB2BDealer") return await b2bAddDealer(S(args?.[0]), S(args?.[1]), S(args?.[2]), S(args?.[3]), S(args?.[4] ?? ctx.u));
+  if (fn === "appendVisitsBulk") { const rows = (args?.[0] as unknown[][]) || []; if (!rows.length) throw new Error("No visits to save"); if (rows.length > 60) throw new Error("Ek saath max 60 visits save ho sakti hain"); const { data, error } = await SB.rpc("erp_b2b_visits_bulk", { p_rows: rows.map((r) => r.slice(0, 14)) }); if (error) throw new Error(error.message); return data; }
   if (BRIDGE_FNS[fn]) {
     const IMS_FNS: Record<string, 1> = { readIMSDash: 1, imsCreateIndent: 1, imsSetIndentStatus: 1, imsCreatePO: 1, imsRecalcClosing: 1, imsUpdateADC: 1 };
     if (IMS_FNS[fn]) {

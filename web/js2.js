@@ -5015,7 +5015,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v121 — Sheet Archive (Admin)";
+window._BUILD = "BUILD v122 — B2B (Sampling/Visits/Dealers) native on Supabase; old IMS retired";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

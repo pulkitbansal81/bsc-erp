@@ -379,7 +379,7 @@ $("welcome-screen").style.display="none";
 $("li-user").value=""; $("li-pass").value=""; $("li-err").style.display="none";
 $("login-screen").style.display="flex";
 }
-function menuFor(role){ const M=coverMenu(menuForBase(role), role);
+function menuFor(role){ const M=coverMenu(menuForBase(role), role).filter(x=>x[0]!=="fillims"&&x[0]!=="imsdash"); // v122: purana IMS retire
 // v119: baaki sab staff ko wholesale STOCK (lite) — naam + batchwise closing, dead stock PDF, search; rate/ledger nahi
 if(role && role!=="Admin" && !/switch/i.test(String(role)) && !M.some(x=>x[0]==="wsacct"||x[0]==="wsstock"||x[0]==="noaccess"||x[0]==="rolepick")) M.push(["wsstock","Stock (wholesale)","📦"]);
 return M; } // v34 wrapper (menuForBase mein kai early returns hain)
@@ -393,12 +393,12 @@ const IMPLICIT=["mytasks","attendance","taskmgmt"];
 const keys=rd? String(rd.Modules||"").split(",").map(s=>s.trim()).filter(k=>MODULES[k] && !IMPLICIT.includes(k)) : [];
 keys.filter(k=>k!=="stock").forEach(k=>M.push([k, MODULES[k][0], MODULES[k][1]])); // v58: purana Check Stock hata (wholesale stock use hoga)
 // v19: EA role ko IMS upload apne aap milta hai — Roles tab mein "fillims" add karne ki zaroorat nahi
-if(String(role).trim().toUpperCase()==="EA" && !M.some(x=>x[0]==="fillims")) M.push(["fillims", MODULES.fillims[0], MODULES.fillims[1]]);
+// v122: purana IMS (Google sheet) retire — fillims ab nahi
 if(String(role).trim().toUpperCase()==="EA" && !M.some(x=>x[0]==="wsacct")) M.push(["wsacct","Wholesale Accounts","🧾"]); // EA ko wholesale
 // v57: Dispatch Manager / Purchase Manager / Wholesale CRM ko wholesale module (andar tabs rights se)
 if((/dispatch|purchase|(wholesale.*crm|crm.*wholesale)/i.test(String(role)) || (window._wsTabs||[]).length) && !M.some(x=>x[0]==="wsacct")) M.push(["wsacct","Wholesale","🧾"]); // v58.4: ya Admin ne rights diye hon
 // v21.1: "Purchase Manager" role (naam mein "purchase") ko IMS / Purchase auto milta hai — EA ko nahi
-if(String(role).toLowerCase().indexOf("purchase")>-1 && !M.some(x=>x[0]==="imsdash")) M.push(["imsdash", MODULES.imsdash[0], MODULES.imsdash[1]]);
+// v122: purana imsdash retire — naya IMS wholesale module mein hai
 // v21.6: "Dispatch Manager" role ko dispatch status update ka right auto milta hai — same jaisa CRM ke paas hai
 if(String(role).toLowerCase().indexOf("dispatch manager")>-1 && !M.some(x=>x[0]==="dispatch")) M.push(["dispatch","Estimates & Dispatch","🚚"]);
 // v22.1: "Accountant" role (naam mein "accountant") ko Check Bank Entries auto milta hai
@@ -417,7 +417,7 @@ return M;
 if(role==="Admin"){
 M.push(["attendance","Attendance","🕘"],["taskmgmt","Task Management","📌"]);
 M.push(["_hdr","MASTER"]);
-M.push(["items","Items","📦"],["fillims","Fill IMS Entries","📥"],["imsdash","IMS / Purchase","🛒"],["zivainbox","Ziva Inbox","💬"],["sheetarchive","Sheet Archive","🗄"],["addcustomer","Add Customer","👤"],["autos","Auto Persons","🛺"],["tasks","Tasks / Checklist","✅"],["users","Users","🔑"]);
+M.push(["items","Items","📦"],["zivainbox","Ziva Inbox","💬"],["sheetarchive","Sheet Archive","🗄"],["addcustomer","Add Customer","👤"],["autos","Auto Persons","🛺"],["tasks","Tasks / Checklist","✅"],["users","Users","🔑"]);
 M.push(["_hdr","RETAIL"]);
 M.push(["leads","Leads & Followups","☎"],["estimates","Estimates","🧾"],["quotation","Quotations","📄"],["returns","Return Goods","↩"],["customers","Customers & Ledgers","👥"],["payfollow","Payment Followups","💰"],["expenses","Expenses","💸"],["daybook","Daily Cash Book","📒"],["stockmgmt","Stock Management","🏬"],["vendormgmt","Vendor Management","🤝"],["dispatch","Dispatch (CRM view)","🚚"],["outstanding","Outstanding","₹"],["approvals","Cancellation Approvals","✔"],["estcheck","Estimate Checker","🔍"],["paycheck","Payments Checker","🏦"],["cheques","Cheque Register","🏦"],["bankcheck","Check Bank Entries","🏦"],["analysis","Analysis","📊"],["accesslog","Access Log","🔍"],["feedback","Feedback Calls","⭐"],["paycalls","Payment Calls Report","📈"],["quotation","Quotations","📄"]);
 M.push(["_hdr","WHOLESALE"]);
