@@ -5015,7 +5015,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v123 — auto SO off (BS HR/CL), PM purchase edit";
+window._BUILD = "BUILD v123.1 — auto SO off, PM purchase edit, narration fix";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

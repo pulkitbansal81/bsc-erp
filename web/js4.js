@@ -552,7 +552,7 @@ const T=window._wsVT;
 const party=$("wsv-party").value;
 if(T!=="OPENING" && !party){ saveDone("wsv"); return toast((T==="PURCHASE"?"Supplier":"Dealer")+" chuno."); }
 const _rpOf=(code)=>{ const src=window._wsEditVno||window._wsHold; const ov=src&&((WS&&WS.vouchers)||[]).find(x=>x.vno===src); const oi=ov&&(ov.items||[]).find(i=>i.item_code===code); return oi? num(oi.retail_price):0; }; // v48: retail rate line-wise carry
-const items=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).map(r=>Object.assign({item_code:r.item_code, warehouse_code:r.warehouse_code, batch:r.batch==="__new"? (prompt("Naya batch number likho:")||"") : r.batch==="__none"? "" : r.batch, qty:num(r.qty), unit:r.unit||"Box", price:num(r.price), /* v104: purchase/opening mein bhi optional rate */ retail_price:_rpOf(r.item_code), narration:String(r.narration||"").trim().replace(/^\d+(\.\d+)?\s*pcs?( · )?/i,"")}, wsPcsArgs(r)));
+const items=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).map(r=>Object.assign({item_code:r.item_code, warehouse_code:r.warehouse_code, batch:r.batch==="__new"? (prompt("Naya batch number likho:")||"") : r.batch==="__none"? "" : r.batch, qty:num(r.qty), unit:r.unit||"Box", price:num(r.price), /* v104: purchase/opening mein bhi optional rate */ retail_price:_rpOf(r.item_code), narration:((r.unit||"Box")==="Pcs"? String(r.narration||"").trim().replace(/^\d+(\.\d+)?\s*pcs?( · )?/i,"") : String(r.narration||"").trim()) /* v123.1: "N pcs" prefix sirf Pcs-unit row se hatao (server khud lagata hai); Box row mein haath se likha "25 pcs" save rahe */}, wsPcsArgs(r)));
 for(const x of items){ if(x._err){ busy(false); saveDone("wsv"); return toast(x._err); } }
 if(!items.length){ saveDone("wsv"); return toast("Kam se kam ek item + qty bharo."); }
 if(T==="SALE"||T==="HOLD"){ const miss=window._wsRows.filter(r=>r.item_code && num(r.qty)>0).find(x=>x.batch===""); if(miss){ saveDone("wsv"); return toast("Har item ka batch chuno — bina batch wale maal ke liye \"(no batch)\" option chuno."); }
@@ -1720,5 +1720,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v56 — PM purchase edit";
+window._WS_BUILD="WS v56.1 — narration pcs fix";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
