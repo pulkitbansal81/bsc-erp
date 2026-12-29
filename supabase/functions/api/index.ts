@@ -21,7 +21,7 @@ const ALERT_RULES: Record<string, number> = { ledger_open: 20, login_fail: 3, ho
 const ACCESSLOG_MAX = 10000;
 const TOK_IDLE_MS = 2 * 60 * 60 * 1000;
 const TOK_TOUCH_MS = 10 * 60 * 1000;
-const SERVER_BUILD = "srv sb-v52 — Supabase (B2B native)";
+const SERVER_BUILD = "srv sb-v53 — Supabase (PM purchase edit, auto-SO off)";
 const DECOY_REAL_TABS: Record<string, 1> = { Users: 1, Roles: 1, Branches: 1 };
 
 function istParts(d = new Date()) {
@@ -1092,6 +1092,7 @@ async function wsGuardEditDate(ur: { role: string }, vno: string, v: Record<stri
   if (isAdminRole(ur.role)) return;
   const { data } = await SB.from("ws_vouchers").select("vdate,vtype").eq("vno", vno).maybeSingle();
   if (S(data?.vtype) === "HOLD" && /dispatch|crm/i.test(ur.role)) return; // v109: Dispatch Manager / CRM — Sales Order kisi bhi date ka edit
+  if (S(data?.vtype) === "PURCHASE" && /purchase/i.test(ur.role)) { const nd0 = S(v.vdate || "").slice(0, 10); if (nd0 && nd0 > todayIST()) throw new Error("Future date nahi"); return; } // v123: Purchase Manager — purchase voucher kisi bhi date ka edit
   const old = S(data?.vdate || "").slice(0, 10);
   if (old && old < todayIST()) throw new Error("Purani date (" + old + ") ka voucher edit nahi kar sakte — sirf Admin");
   const nd = S(v.vdate || "").slice(0, 10);
@@ -1542,6 +1543,10 @@ async function route(fn: string, args: unknown[], auth: Auth): Promise<unknown> 
       case "estWsSpecial": { const r = await wsRpc("ws_special_item", { p_name: S(args?.[0]), p_cat: S(args?.[1]), p_by: ur.name }); try { await accessLog(ctx.u, ur.name, ur.role, "ws_special_item", S(args?.[0]), 1, ctx.imp); } catch (_) { /* */ } return r; }
       case "estWsSo": {
         if (!dealer) return { vno: null, skipped: "no-branch" };
+        if ((await getProp("RETAIL_AUTO_SO")) !== "1") { // v123: BS HR / BS CL auto Sales Order BAND (kv RETAIL_AUTO_SO=1 se wapas chalu). Pehle se bana SO estimate edit par sync hota rahega.
+          const { data: ex } = await SB.from("ws_vouchers").select("vno").eq("src_est", S(args?.[0])).eq("vtype", "HOLD").neq("status", "Cancelled").limit(1).maybeSingle();
+          if (!ex) return { vno: null, skipped: "off" };
+        }
         await wsRpc("ws_party_ensure", { p_code: dealer.code, p_name: dealer.name });
         const v = { ...((args?.[1] || {}) as Record<string, unknown>), created_by: ur.name };
         return await wsRpc("ws_so_from_estimate", { p_est: S(args?.[0]), p_party_code: dealer.code, p_v: v, p_items: args?.[2] || [] });
