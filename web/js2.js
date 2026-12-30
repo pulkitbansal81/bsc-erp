@@ -1906,7 +1906,7 @@ function ssPhotoOf(x){ const L=window._wsLite||[]; let it=x.code? L.find(i=>i.co
 function sampSheetPrice(s){ try{ const a=JSON.parse(s.SheetItems||"[]"); return Array.isArray(a) && a.some(x=>x && x.wp); }catch(e){ return false; } }
 async function openSampSheet(id){
 const s=sampRows().find(x=>x.SampID===id); if(!s) return;
-busy(true,"Item master…"); try{ await wsLiteLoad(true); }catch(e){} busy(false); // v94: kit items Item Master se
+busy(true,"Item master…"); try{ await wsLiteLoad(true); }catch(e){} try{ await wsPartiesLiteLoad(); }catch(e){} busy(false); // v94: kit items Item Master se; v123.3: party list (dealer edit)
 const cos=ssCompanies();
 if(!cos.length) return toast('Koi sample kit set nahi — Wholesale → Masters → Item Master mein items par "Kit" tick karo (ya purani SampleSheet tab bharo).', 6000);
 window._ssItems = sampSheetItems(s).map(x=>({co:x.co,de:x.de,q:x.q,r:num(x.r),code:x.code||""}));
@@ -1914,7 +1914,7 @@ window._ssPic = sampSheetPic(s); // v97
 window._ssPrice = sampSheetPrice(s);
 openModal("🧾 Sampling Sheet — "+s.SampID, `
 <div class="total-box" style="margin-top:0">
-<div class="rowline"><span>Dealer name</span><b>${esc(s.DealerName)}</b></div>
+<div class="rowline"><span>Dealer name <span class="muted" style="font-weight:400;text-transform:none">(galat ho to yahin badlo)</span></span><b><input id="ss-dealer" list="ss-dealers" autocomplete="off" value="${esc(s.DealerName)}" style="width:min(320px,60vw);padding:.3rem .5rem;font-weight:700"><datalist id="ss-dealers">${(window._wsPartiesLite||[]).map(p=>`<option value="${esc(p.name)}">${esc(p.code)}</option>`).join("")}</datalist></b></div>
 <div class="rowline"><span>Marketing Associate (requested by)</span><b>${esc(s.MA)}</b></div>
 <div class="rowline"><span>Approved by</span><b>${esc(s.ApprovedBy||"—")}</b></div>
 <div class="rowline"><span>Date of approval</span><b>${esc(String(s.ApprovedAt||"").slice(0,10)||"—")}</b></div>
@@ -2118,11 +2118,15 @@ try{
 const ts=nowStr();
 const scom=$("ss-comments")? $("ss-comments").value.trim() : "";
 const dEl=$("ss-disc"); const disc = dEl && dEl.value!=="" ? Math.min(100,Math.max(0,num(dEl.value))) : num(s.Charges); // v37.1: discount edit
-await updateSamp(s,{Charges:disc, Status:(s.Status==="Approved"?"Approved":"Pending Approval"),ListGivenBy:USER.Name,ListGivenAt:s.ListGivenAt||ts, // v33: sheet → Admin approval (purani approved request par Approved hi rehta hai); v33.1 edit par pehli sheet-date rehti hai
+const dlEl=$("ss-dealer"); const dlNew=dlEl? dlEl.value.trim() : ""; const dlCh={}; // v123.3: dealer name edit (CRM Wholesale)
+if(dlNew && dlNew!==String(s.DealerName||"")){ const wp=(window._wsPartiesLite||[]).find(p=>itmNorm(p.name)===itmNorm(dlNew));
+  if(!wp && (window._wsPartiesLite||[]).length && !confirm('"'+dlNew+'" wholesale party list mein nahi hai. Phir bhi ye naam rakhun?')){ busy(false); return; }
+  dlCh.DealerName=wp?wp.name:dlNew; dlCh.PartyCode=wp?wp.code:""; }
+await updateSamp(s,{...dlCh, Charges:disc, Status:(s.Status==="Approved"?"Approved":"Pending Approval"),ListGivenBy:USER.Name,ListGivenAt:s.ListGivenAt||ts, // v33: sheet → Admin approval (purani approved request par Approved hi rehta hai); v33.1 edit par pehli sheet-date rehti hai
 SheetItems:JSON.stringify(items),SheetCreatedBy:USER.Name,SheetCreatedAt:ts,SheetComments:scom});
 busy(false);
 openModal("Sampling Sheet saved ✓", `
-<p style="margin:.4rem 0"><b>${esc(s.DealerName)}</b> — ${items.length} designs · ${items.reduce((t,x)=>t+x.q,0)} pcs</p>
+<p style="margin:.4rem 0"><b>${esc(dlCh.DealerName||s.DealerName)}</b> — ${items.length} designs · ${items.reduce((t,x)=>t+x.q,0)} pcs</p>
 <p class="muted">Sheet save ho gayi — ab Admin approval ke baad Dispatch Assistant ko dikhegi. PDF abhi bhi nikaal sakte ho.</p>
 <div style="margin-top:1rem;display:flex;gap:.6rem;flex-wrap:wrap">
 <button class="btn" onclick="printSampSheet('${id}')">🖨 Export PDF</button> <button class="btn ghost" onclick="sampSheetExcel('${id}')">📊 Export Excel</button>
@@ -5015,7 +5019,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v123.2 — substitute can add estimates";
+window._BUILD = "BUILD v123.3 — sampling sheet dealer edit";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
