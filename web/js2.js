@@ -1615,6 +1615,7 @@ const out=[];
 for(let i=1;i<m.length;i++){
 const r=m[i]; if(!r || !String(r[0]||"").trim()) continue;
 const o={_row:i+1}; SAMP_COLS.forEach((c,j)=>o[c]=r[j]!==undefined?r[j]:"");
+if(o.Status==="Deleted") continue; // v123.4: soft-deleted requests list mein nahi
 out.push(o);
 }
 return out;
@@ -1632,6 +1633,15 @@ window._B2B.sampling=window._B2B.sampling||[["h"]];
 window._B2B.sampling.push(SAMP_COLS.map(c=>obj[c]!==undefined?obj[c]:""));
 return obj;
 }
+async function sampDelete(id){ // v123.4: CRM Wholesale / Admin — sirf Requested / Pending Approval
+const s=sampRows().find(x=>x.SampID===id); if(!s) return;
+if(!(s.Status==="Requested"||s.Status==="Pending Approval")) return toast("Sirf Requested ya sheet-made (approval pending) request delete ho sakti hai — ye "+s.Status+" hai.");
+if(!confirm(id+" — "+s.DealerName+" ki sampling request delete karein? (wapas nahi aayegi)")) return;
+busy(true,"Deleting…");
+try{ await updateSamp(s,{Status:"Deleted",Comments:(String(s.Comments||"").trim()?String(s.Comments).trim()+" · ":"")+"Deleted by "+USER.Name+" "+nowStr()}); busy(false); toast("🗑 "+id+" delete ho gayi"); render(); }
+catch(e){ busy(false); toast("Failed: "+e.message); }
+}
+window.sampDelete=sampDelete;
 async function updateSamp(s, changes){
 const idx={}; Object.keys(changes).forEach(k=>{ const j=SAMP_COLS.indexOf(k); if(j>-1) idx[j]=changes[k]; });
 await gsRun("updateB2B",["Sampling", s.SampID, idx]);
@@ -1727,6 +1737,7 @@ btns=`<button class="btn small" style="background:var(--ok)" onclick="sampAction
 <button class="btn small danger" onclick="sampAction('${s.SampID}','reject')">Reject</button>`;
 }
 if(canSheet && st==="Pending Approval"){ if(view==="crm") stageLine=`⏳ Admin approval pending`; btns+=` <button class="btn small ghost" onclick="openSampSheet('${s.SampID}')">✏️ Edit sheet</button>`; } // v33.1: approval se pehle edit
+if(canSheet && (st==="Requested" || st==="Pending Approval")) btns+=` <button class="btn small ghost" style="color:var(--bad)" onclick="sampDelete('${s.SampID}')" title="Sirf Requested / sheet-made (approval se pehle) request delete ho sakti hai">🗑 Delete</button>`; // v123.4
 if((view==="da"||canStage) && ((st==="Approved" && s.SheetItems) || st==="List Given")){ /* List Given = purane flow ki rows */ stageLine=`Samples getting ready — ${timePill(P.da)}`; btns=`<button class="btn small" style="background:var(--ok)" onclick="sampAction('${s.SampID}','ready')">✅ Samples Ready</button>`; }
 if(canStage && st==="Samples Ready"){ stageLine=`✅ Samples are READY (${esc(s.ReadyBy)} · ${esc(String(s.ReadyAt))})`; btns=`<button class="btn small" style="background:var(--ok)" onclick="sampAction('${s.SampID}','rtd')">🚚 Ready to Dispatch</button>`; }
 if((view==="dm"||canStage) && st==="Ready to Dispatch"){ stageLine=`To be dispatched — ${timePill(P.dm)}`; btns=`<button class="btn small" style="background:var(--ok)" onclick="sampAction('${s.SampID}','dispatched')">${s.Mode==="Self pick"?"✅ Handed over (self pick)":"🏁 Dispatched"}</button>`; }
@@ -5019,7 +5030,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v123.3 — sampling sheet dealer edit";
+window._BUILD = "BUILD v123.4 — sampling dealer edit + delete";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
