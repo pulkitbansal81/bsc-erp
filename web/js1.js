@@ -1195,7 +1195,7 @@ return `
 <input type="date" style="flex:0 1 auto;min-width:130px" value="${dTo}" onchange="window._estTo=this.value;render()" title="To date">
 ${isAdmin()?`<select style="width:auto;font-weight:700" onchange="admSyncBr(this.value);render()" title="Branch"><option value="all" ${(window._admBr||'all')==='all'?'selected':''}>🏢 All branches</option>${(DB.Branches||[]).map(b=>`<option ${window._admBr===b.Name?'selected':''}>${esc(b.Name)}</option>`).join("")}</select>`:""}
 <span class="pill p-gray">Cartage: ${money(tCart)} · Unloading: ${money(tUnl)}</span>
-${(USER.Role!=="CRM" && !isSales())? `<button class="btn" onclick="openEstimateForm()">＋ New estimate</button>
+${((USER.Role!=="CRM" && !isSales()) || !!(USER&&USER._cvMgr))? `<button class="btn" onclick="openEstimateForm()">＋ New estimate</button>
 <button class="btn dark" onclick="openEstimateForm(null,'Return')">↩ Return estimate</button>`:""}
 </div>
 ${estTable(act)}
