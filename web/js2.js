@@ -3793,7 +3793,7 @@ function smOpenCat(c){ window._smCat=c||null; window._smQ=""; render(); }
 function smItemRow_(s, showCat){
 const cin=siIn(s.SIID), cout=siOut(s.SIID), cl=num(s.OpeningStock)+cin-cout;
 return `<tr class="click ${cl<0?'row-red':cl===0?'row-yellow':''}" onclick="openItemLedger('${s.SIID}')" title="Click = item ledger">
-<td><b>${esc(s.Name)}</b> <span class="muted" style="font-size:.7rem">▸ ledger</span></td>
+<td><b>${esc(s.Name)}</b> <span class="muted" style="font-size:.7rem">▸ ledger</span>${isAdmin()?` <button class="btn small ghost" style="padding:.1rem .4rem;margin-left:.3rem" onclick="event.stopPropagation();openStockItemEdit('${s.SIID}')" title="Item name / category edit (Admin)">✎</button>`:""}</td>
 ${showCat?`<td>${esc(s.Category||"—")}</td>`:""}
 <td>${esc(gdName(s.GodownID))}</td>
 <td style="text-align:right">${num(s.OpeningStock)}</td><td style="text-align:right">${cin}</td><td style="text-align:right">${cout}</td>
@@ -3984,6 +3984,28 @@ openModal("New stock item", `
 <label>Opening stock <span class="req">*</span></label><input type="number" id="si-open" value="0" min="0">
 <div style="margin-top:1rem"><button class="btn" onclick="saveStockItem()">Save item</button></div>`);
 }
+function openStockItemEdit(siid){ // v123.6: Admin — stock item ka naam/category edit (ledger SIID se juda hai, history safe)
+if(!isAdmin()) return;
+const si=(DB.StockItems||[]).find(x=>x.SIID===siid); if(!si) return;
+const cs=DB.StockCategories||[];
+openModal("✎ Edit stock item — "+si.SIID, `
+<div class="muted" style="font-size:.8rem;margin-bottom:.5rem">Godown: <b>${esc(gdName(si.GodownID))}</b> · Purane purchase/out entries isi item se jude rahenge (sirf naam badlega).</div>
+<label>Item name <span class="req">*</span></label><input id="sie-name" value="${esc(si.Name)}">
+<label>Category</label><select id="sie-cat">${cs.map(x=>`<option ${String(x.Name)===String(si.Category)?'selected':''}>${esc(x.Name)}</option>`).join("")}${cs.some(x=>String(x.Name)===String(si.Category))?"":`<option selected>${esc(si.Category||"")}</option>`}</select>
+<div style="margin-top:1rem;display:flex;gap:.6rem"><button class="btn" onclick="saveStockItemEdit('${si.SIID}')">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function saveStockItemEdit(siid){
+const si=(DB.StockItems||[]).find(x=>x.SIID===siid); if(!si) return;
+const n=$("sie-name").value.trim(), cat=$("sie-cat").value;
+if(!n) return toast("Item name likho.");
+if((DB.StockItems||[]).some(x=>x.SIID!==siid && x.GodownID===si.GodownID && String(x.Name).trim().toLowerCase()===n.toLowerCase())) return toast("Is godown mein ye naam pehle se hai.");
+const ch={}; if(n!==String(si.Name)) ch.Name=n; if(cat!==String(si.Category||"")) ch.Category=cat;
+if(!Object.keys(ch).length) return closeModal();
+busy(true,"Saving…");
+try{ await updateFields("StockItems", si, ch); Object.assign(si, ch); busy(false); closeModal(); toast("Item updated ✓"); render(); }
+catch(e){ busy(false); toast("Failed: "+e.message); }
+}
+window.openStockItemEdit=openStockItemEdit; window.saveStockItemEdit=saveStockItemEdit;
 async function saveStockItem(){
 const gd=$("si-gd").value, cat=$("si-cat").value, n=$("si-name").value.trim(), op=num($("si-open").value);
 if(!n) return toast("Item name likho.");
@@ -5041,7 +5063,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v123.5 — substitute entries in manager cash book";
+window._BUILD = "BUILD v123.6 — retail stock item edit (Admin)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
