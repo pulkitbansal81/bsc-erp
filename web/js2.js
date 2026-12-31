@@ -23,9 +23,20 @@ if(!isAdmin() || !br || br==="all") return true;
 if(br==="__none") return userBranch(name)==="";
 return userBranch(name)===br;
 }
+/* v123.5: MANAGER KA CASH BOOK = uske + uske SUBSTITUTE(s) ke accepted cash/expenses (us date par cover ho).
+ * Substitute (cover mein) ko bhi wahi book dikhti hai jo asli manager ko. */
+function mgrBookNames(date){
+const me=(USER&&USER._cvMgr)||USER; const names=new Set([me.Name]); const d=String(date||"").slice(0,10);
+(DB.Substitutes||[]).forEach(r=>{ if(r.Status==="Cancelled") return; if(String(r.AbsentUser||"").toLowerCase()!==String(me.Username||"").toLowerCase()) return;
+if(d && !(String(r.From).slice(0,10)<=d && String(r.To).slice(0,10)>=d)) return;
+const u=(DB.Users||[]).find(u=>String(u.Username||"").toLowerCase()===String(r.SubstituteUser||"").toLowerCase()); names.add(u?u.Name:r.SubstituteName); });
+return names;
+}
+function mgrCashMine(p){ return mgrBookNames(String(p.AcceptedAt||p.Date).slice(0,10)).has(p.AcceptedBy); }
+function mgrExpMine(x){ return inMyBranch(x.EnteredBy) || mgrBookNames(String(x.Date).slice(0,10)).has(x.EnteredBy); }
 function cashOn(date){
-const rec=(DB.Payments||[]).filter(p=>p.Source==="Cash" && p.CashStatus==="Accepted" && String(p.AcceptedAt||p.Date).slice(0,10)===date && (isMgr()? p.AcceptedBy===USER.Name : inMyBranch(p.AcceptedBy||p.ReceivedBy)) && brMatch(p.AcceptedBy||p.ReceivedBy));
-const exp=(DB.Expenses||[]).filter(x=>x.Source==="Cash" && x.CashStatus!=="Pending" && String(x.Date).slice(0,10)===date && inMyBranch(x.EnteredBy) && brMatch(x.EnteredBy));
+const rec=(DB.Payments||[]).filter(p=>p.Source==="Cash" && p.CashStatus==="Accepted" && String(p.AcceptedAt||p.Date).slice(0,10)===date && (isMgr()? mgrCashMine(p) : inMyBranch(p.AcceptedBy||p.ReceivedBy)) && brMatch(p.AcceptedBy||p.ReceivedBy));
+const exp=(DB.Expenses||[]).filter(x=>x.Source==="Cash" && x.CashStatus!=="Pending" && String(x.Date).slice(0,10)===date && (isMgr()? mgrExpMine(x) : inMyBranch(x.EnteredBy)) && brMatch(x.EnteredBy));
 return {rec,exp};
 }
 /* v24.1: OPENING BALANCE ab BRANCH-WISE — har branch ka apna cash bucket.
@@ -49,13 +60,13 @@ const fromD=base? base.d : "";
 (DB.Payments||[]).forEach(p=>{
 const ad=String(p.AcceptedAt||p.Date).slice(0,10);
 if(!(p.Source==="Cash" && p.CashStatus==="Accepted" && ad<date && (!fromD || ad>=fromD))) return;
-if(isMgr()){ if(p.AcceptedBy===USER.Name) bal+=num(p.Amount); } // manager ka cash book = uske accepted cash (pehle jaisa)
+if(isMgr()){ if(mgrCashMine(p)) bal+=num(p.Amount); } // manager ka cash book = uske (+ substitute ke) accepted cash
 else if(String(userBranch(p.AcceptedBy||p.ReceivedBy)||"").trim()===brKey) bal+=num(p.Amount);
 });
 (DB.Expenses||[]).forEach(x=>{
 const xd=String(x.Date).slice(0,10);
 if(!(x.Source==="Cash" && x.CashStatus!=="Pending" && xd<date && (!fromD || xd>=fromD))) return;
-if(isMgr()){ if(inMyBranch(x.EnteredBy)) bal-=num(x.Amount); }
+if(isMgr()){ if(mgrExpMine(x)) bal-=num(x.Amount); }
 else if(String(userBranch(x.EnteredBy)||"").trim()===brKey) bal-=num(x.Amount);
 });
 return bal;
@@ -5030,7 +5041,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v123.4 — sampling dealer edit + delete";
+window._BUILD = "BUILD v123.5 — substitute entries in manager cash book";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;
