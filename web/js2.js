@@ -5063,7 +5063,7 @@ if(q.Status!=="Sent"){ try{ await updateFields("Quotations", q, {Status:"Sent"})
 }
 window.vQuotation=vQuotation;
 
-window._BUILD = "BUILD v124 — Admin payment any date";
+window._BUILD = "BUILD v124.1 — Admin payment any date (retail + wholesale)";
 (function(){
 try{
 var bv=document.getElementById("build-v"); if(bv) bv.textContent=window._BUILD;

@@ -1182,7 +1182,8 @@ window._wsPayStage = window._wsPayStage || [];
 function wsPayDateBounds(){ // cash: aaj/kal only
 const src=($("wsp-src")||{}).value||"";
 const dEl=$("wsp-date"); if(!dEl) return;
-if(src==="Cash"){ const y=new Date(Date.now()-86400000); const pad=n=>String(n).padStart(2,"0"); const ys=y.getFullYear()+"-"+pad(y.getMonth()+1)+"-"+pad(y.getDate()); dEl.min=ys; dEl.max=todayStr(); if(dEl.value<ys||dEl.value>todayStr()) dEl.value=todayStr(); }
+if(src==="Cash" && isAdmin()){ dEl.removeAttribute("min"); dEl.max=todayStr(); if(dEl.value>todayStr()) dEl.value=todayStr(); } // v124.1: Admin cash kisi bhi pichhli date par
+else if(src==="Cash"){ const y=new Date(Date.now()-86400000); const pad=n=>String(n).padStart(2,"0"); const ys=y.getFullYear()+"-"+pad(y.getMonth()+1)+"-"+pad(y.getDate()); dEl.min=ys; dEl.max=todayStr(); if(dEl.value<ys||dEl.value>todayStr()) dEl.value=todayStr(); }
 else{ dEl.removeAttribute("min"); dEl.removeAttribute("max"); }
 }
 function wsPaySrcFields(){
@@ -1720,5 +1721,5 @@ tr.fill td{height:100%} tr.tot td{border-top:2px solid #000;border-bottom:2px so
 </style></head><body><div class="sheet">${half("ORIGINAL COPY")}${half("Duplicate Copy")}</div></body></html>`, true);
 }
 
-window._WS_BUILD="WS v56.1 — narration pcs fix";
+window._WS_BUILD="WS v57 — Admin cash any date";
 window.vWSAcct=vWSAcct; window.wsLoad=wsLoad; window.wsReload=wsReload;
