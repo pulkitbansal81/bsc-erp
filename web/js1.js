@@ -2451,10 +2451,11 @@ const src=$("py-src").value;
 $("py-srcd-w").style.display = src==="GPay Others" ? "block" : "none";
 chqToggle("py",src); // v25
 if($("py-bank-w")) $("py-bank-w").style.display = PY_BANK_SRCS.includes(src) ? "block" : "none";
-const cash = src==="Cash";
+const cash = src==="Cash" && !isAdmin(); // v124: Admin cash bhi kisi bhi date par (us date ke cash book mein jaayega)
 $("py-date").disabled = cash;
 if(cash) $("py-date").value = todayStr();
-$("py-date-note").textContent = cash ? "— Cash: locked to today's date (cash in hand)" : (src==="Rebate (Discount)" ? "— Rebate: applies to ledger only after Admin approval" : "");
+if(isAdmin()) $("py-date").max = todayStr();
+$("py-date-note").textContent = cash ? "— Cash: locked to today's date (cash in hand)" : (src==="Cash" ? "— Admin: is date ke cash book mein jaayegi" : (src==="Rebate (Discount)" ? "— Rebate: applies to ledger only after Admin approval" : ""));
 if($("py-com-l")) $("py-com-l").innerHTML = (src==="GPay Others") ? 'Comments <span class="req">*</span> — mandatory for GPay Others' : (src==="Rebate (Discount)") ? 'Reason <span class="req">*</span> — why is this rebate being given' : 'Comments';
 }
 async function savePayment(){
@@ -2489,10 +2490,12 @@ DB.Customers=DB.Customers||[]; DB.Customers.push(_cObj3);
 }
 const c=DB.Customers.find(x=>x.CustomerID===cid);
 const isCash=$("py-src").value==="Cash";
+const pyD=isAdmin()? (($("py-date").value||todayStr())>todayStr()? todayStr() : ($("py-date").value||todayStr())) : todayStr(); // v124: Admin back-date (future nahi)
+const pyAccAt = pyD===todayStr()? nowStr() : pyD+" "+nowStr().slice(11);
 const comBase=$("py-com").value.trim();
-await appendRow("Payments",{PaymentID:nextId("Payments","PaymentID","PY"),Date:(isCash? todayStr() : ($("py-date").value||todayStr())),CustomerID:cid,CustomerName:c.Name,Amount:amt,
+await appendRow("Payments",{PaymentID:nextId("Payments","PaymentID","PY"),Date:(isCash? pyD : ($("py-date").value||todayStr())),CustomerID:cid,CustomerName:c.Name,Amount:amt,
 Source:isRebate?"Rebate":$("py-src").value,SourceDetail:($("py-src").value==="GPay Others"&&$("py-srcd"))?$("py-srcd").value:chqStr,EstimateID:"",ReceivedBy:USER.Name,Timestamp:nowStr(),Comments:isLead?("ADVANCE"+(comBase?" — "+comBase:"")):comBase,
-CashStatus:isRebate?"Pending Approval":(isCash?"Accepted":""),AcceptedBy:(!isRebate&&isCash)?USER.Name:"",AcceptedAt:(!isRebate&&isCash)?nowStr():"",
+CashStatus:isRebate?"Pending Approval":(isCash?"Accepted":""),AcceptedBy:(!isRebate&&isCash)?USER.Name:"",AcceptedAt:(!isRebate&&isCash)?pyAccAt:"",
 BillingDetails:bDet,BillingItems:bItems,VoiceURL:vUrl,FileURL:fUrl});
 busy(false); closeModal(); toast(isRebate? "Rebate request sent ✓ — it will apply to the ledger after Admin approval" : isLead? "Advance recorded ✓ — customer created; make the estimate on this customer" : "Payment recorded ✓"); render();
 }catch(e){ busy(false); toast("Failed: "+e.message); }
